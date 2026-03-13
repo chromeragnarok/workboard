@@ -1,0 +1,28 @@
+# OS and editor cruft
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Go build and test artifacts
+/bin/
+/dist/
+/coverage/
+/coverage.out
+/coverage.txt
+*.coverprofile
+*.test
+/workboard
+/workboard.exe
+
+# Derived Workboard state (safe to regenerate)
+/indexes/
+/queues/
+
+# Keep canonical Workboard data trackable by default:
+# project.yaml
+# agents/
+# tickets/
+# automation/
