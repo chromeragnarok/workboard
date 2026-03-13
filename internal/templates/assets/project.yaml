@@ -1,0 +1,21 @@
+version: 1
+project_id: {{PROJECT_ID}}
+statuses:
+  - backlog
+  - ready
+  - in_progress
+  - review
+  - blocked
+  - done
+priorities:
+  - P0
+  - P1
+  - P2
+  - P3
+claim_policy:
+  default_ttl_minutes: 45
+  max_implementation_claims: 1
+write_policy:
+  prefer_append_only_events: true
+index_settings:
+  enabled: true

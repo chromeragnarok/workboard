@@ -4,6 +4,34 @@ A file-based ticket management system for software work, optimized for coding ag
 
 This project should be implemented in **Go** and designed to run on **macOS, Windows, and Linux** with minimal platform-specific behavior.
 
+## Current status
+
+Milestone 1 is implemented today with:
+- `workboard init [path]`
+- `workboard validate [path]`
+
+Quick start:
+
+```bash
+go run ./cmd/workboard init ./example-board
+go run ./cmd/workboard validate ./example-board
+```
+
+`init` creates:
+- `project.yaml`
+- `agents/`
+- `tickets/`
+- `indexes/`
+- `queues/`
+- `templates/` with default `ticket.md`, `spec.md`, `plan.md`, `result.md`, and `agent.yaml`
+
+`validate` checks:
+- YAML and frontmatter parseability for canonical files
+- duplicate agent and ticket IDs
+- ticket status and priority membership against `project.yaml`
+- ticket `spec` / `plan` / `result` references
+- claim and event timestamp validity
+
 ## Product intent
 
 Workboard is not a web app pretending to be a filesystem. It is a **filesystem-native coordination protocol** plus a small CLI/reconciler.
