@@ -1,11 +1,13 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/chromeragnarok/workboard/internal/cli"
@@ -48,9 +50,9 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func runInit(root string, stdout io.Writer, stderr io.Writer) error {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := resolveBoardRoot(root)
 	if err != nil {
-		return fmt.Errorf("resolve path: %w", err)
+		return err
 	}
 
 	files, err := workboardtemplates.ScaffoldFiles(filepath.Base(absRoot))
@@ -67,7 +69,13 @@ func runInit(root string, stdout io.Writer, stderr io.Writer) error {
 }
 
 func runValidate(root string, stdout io.Writer, stderr io.Writer) error {
-	problems, err := validate.Root(root)
+	resolvedRoot, err := resolveBoardRoot(root)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+
+	problems, err := validate.Root(resolvedRoot)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return err
@@ -91,9 +99,9 @@ func runValidate(root string, stdout io.Writer, stderr io.Writer) error {
 }
 
 func runNew(root string, title string, priority string, stdout io.Writer, stderr io.Writer) error {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := resolveBoardRoot(root)
 	if err != nil {
-		return fmt.Errorf("resolve path: %w", err)
+		return err
 	}
 
 	project, err := loadProjectConfig(absRoot)
@@ -150,4 +158,33 @@ func contains(values []string, target string) bool {
 		}
 	}
 	return false
+}
+
+func resolveBoardRoot(root string) (string, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve path: %w", err)
+	}
+
+	redirectPath := filepath.Join(absRoot, ".workboard")
+	data, err := os.ReadFile(redirectPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return absRoot, nil
+		}
+		return "", fmt.Errorf("read %s: %w", redirectPath, err)
+	}
+
+	target := strings.TrimSpace(string(data))
+	if target == "" {
+		return "", fmt.Errorf(".workboard must not be empty")
+	}
+	if strings.ContainsAny(target, "\r\n") {
+		return "", fmt.Errorf(".workboard must contain exactly one path")
+	}
+
+	if filepath.IsAbs(target) {
+		return filepath.Clean(target), nil
+	}
+	return filepath.Clean(filepath.Join(absRoot, target)), nil
 }
