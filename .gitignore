@@ -17,6 +17,7 @@ Thumbs.db
 *.test
 /workboard
 /workboard.exe
+.workboard
 
 # Derived Workboard state (safe to regenerate)
 /indexes/
