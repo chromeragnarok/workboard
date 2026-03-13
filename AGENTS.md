@@ -2,6 +2,11 @@
 
 This document is for coding agents working on the Workboard codebase.
 
+## Project operations
+
+- Do not create Linear issues, stories, or subissues for Workboard unless a future task explicitly asks for them.
+- If implementation work changes code, open a GitHub PR after verification.
+
 ## Mission
 
 Build a **Go-based**, **cross-platform**, **file-native ticket management system** for software teams and coding agents.
