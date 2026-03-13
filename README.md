@@ -21,6 +21,22 @@ workboard new ./example-board "Add passwordless email login" --priority P1
 workboard validate ./example-board
 ```
 
+You can also run commands from a project root that contains a `.workboard` file pointing at the actual board directory:
+
+```text
+./my-app/.workboard
+../shared/workboard
+```
+
+or:
+
+```text
+./my-app/.workboard
+/absolute/path/to/shared/workboard
+```
+
+When `.workboard` is present, `workboard init`, `workboard new`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
+
 On macOS you can choose either install path:
 
 ```bash
