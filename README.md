@@ -8,12 +8,14 @@ This project should be implemented in **Go** and designed to run on **macOS, Win
 
 Milestone 1 is implemented today with:
 - `workboard init [path]`
+- `workboard new [path] "Title" [--priority P1]`
 - `workboard validate [path]`
 
 Quick start:
 
 ```bash
 go run ./cmd/workboard init ./example-board
+go run ./cmd/workboard new ./example-board "Add passwordless email login" --priority P1
 go run ./cmd/workboard validate ./example-board
 ```
 
@@ -25,12 +27,24 @@ go run ./cmd/workboard validate ./example-board
 - `queues/`
 - `templates/` with default `ticket.md`, `spec.md`, `plan.md`, `result.md`, and `agent.yaml`
 
+`new` creates:
+- the next ticket directory under `tickets/` using an automatic `T-####` ID
+- `ticket.md`, `spec.md`, `plan.md`, and `result.md`
+- empty `claims/` and `events/` directories inside the ticket
+- `status: backlog` and `priority: P2` by default, unless `--priority` is provided
+
 `validate` checks:
 - YAML and frontmatter parseability for canonical files
 - duplicate agent and ticket IDs
 - ticket status and priority membership against `project.yaml`
 - ticket `spec` / `plan` / `result` references
 - claim and event timestamp validity
+
+Example output after `new`:
+
+```text
+created ticket T-0001 at /absolute/path/to/example-board/tickets/T-0001
+```
 
 ## Product intent
 
