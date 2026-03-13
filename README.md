@@ -14,10 +14,28 @@ Milestone 1 is implemented today with:
 Quick start:
 
 ```bash
-go run ./cmd/workboard init ./example-board
-go run ./cmd/workboard new ./example-board "Add passwordless email login" --priority P1
-go run ./cmd/workboard validate ./example-board
+make build
+make install-home
+workboard init ./example-board
+workboard new ./example-board "Add passwordless email login" --priority P1
+workboard validate ./example-board
 ```
+
+On macOS you can choose either install path:
+
+```bash
+make install-home
+```
+
+Installs to `~/bin/workboard`.
+
+```bash
+sudo make install-local
+```
+
+Installs to `/usr/local/bin/workboard`.
+
+`make install` is intentionally non-defaulting and will ask you to choose one of the explicit install targets. If you use `install-home`, make sure `~/bin` is on your `PATH`.
 
 `init` creates:
 - `project.yaml`
