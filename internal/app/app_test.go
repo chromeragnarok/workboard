@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromeragnarok/workboard/internal/app"
+	"github.com/chromeragnarok/workboard/internal/parser"
 )
 
 func TestInitCreatesScaffold(t *testing.T) {
@@ -89,6 +90,170 @@ func TestInitRefusesToOverwriteCanonicalFiles(t *testing.T) {
 	}
 	if string(contents) != "keep: true\n" {
 		t.Fatalf("expected project.yaml contents to be preserved, got %q", string(contents))
+	}
+}
+
+func TestNewCreatesFirstTicketScaffold(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"new", root, "Add passwordless email login"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected new to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	for _, rel := range []string{"ticket.md", "spec.md", "plan.md", "result.md"} {
+		if _, err := os.Stat(filepath.Join(ticketDir, rel)); err != nil {
+			t.Fatalf("expected %s to exist: %v", rel, err)
+		}
+	}
+	for _, rel := range []string{"claims", "events"} {
+		info, err := os.Stat(filepath.Join(ticketDir, rel))
+		if err != nil {
+			t.Fatalf("expected %s to exist: %v", rel, err)
+		}
+		if !info.IsDir() {
+			t.Fatalf("expected %s to be a directory", rel)
+		}
+	}
+
+	ticketData, err := os.ReadFile(filepath.Join(ticketDir, "ticket.md"))
+	if err != nil {
+		t.Fatalf("read ticket.md: %v", err)
+	}
+
+	ticket, err := parser.ParseTicket(ticketData)
+	if err != nil {
+		t.Fatalf("parse ticket.md: %v", err)
+	}
+
+	if ticket.Frontmatter.ID != "T-0001" {
+		t.Fatalf("expected first ticket id to be T-0001, got %q", ticket.Frontmatter.ID)
+	}
+	if ticket.Frontmatter.Title != "Add passwordless email login" {
+		t.Fatalf("expected ticket title to be preserved, got %q", ticket.Frontmatter.Title)
+	}
+	if ticket.Frontmatter.Status != "backlog" {
+		t.Fatalf("expected default status backlog, got %q", ticket.Frontmatter.Status)
+	}
+	if ticket.Frontmatter.Priority != "P2" {
+		t.Fatalf("expected default priority P2, got %q", ticket.Frontmatter.Priority)
+	}
+	if ticket.Frontmatter.Requester != "human-requester" {
+		t.Fatalf("expected default requester human-requester, got %q", ticket.Frontmatter.Requester)
+	}
+	if _, err := parser.ParseUTCTimestamp(ticket.Frontmatter.CreatedAt); err != nil {
+		t.Fatalf("expected created_at to be RFC3339 UTC: %v", err)
+	}
+	if _, err := parser.ParseUTCTimestamp(ticket.Frontmatter.UpdatedAt); err != nil {
+		t.Fatalf("expected updated_at to be RFC3339 UTC: %v", err)
+	}
+
+	if !strings.Contains(stdout.String(), "T-0001") {
+		t.Fatalf("expected success output to mention T-0001, got %q", stdout.String())
+	}
+}
+
+func TestNewIncrementsTicketIDs(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	if code := app.Run([]string{"new", root, "First ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected first new to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Second ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected second new to succeed, got %d", code)
+	}
+
+	secondTicketData, err := os.ReadFile(filepath.Join(root, "tickets", "T-0002", "ticket.md"))
+	if err != nil {
+		t.Fatalf("read T-0002 ticket.md: %v", err)
+	}
+
+	secondTicket, err := parser.ParseTicket(secondTicketData)
+	if err != nil {
+		t.Fatalf("parse T-0002 ticket.md: %v", err)
+	}
+
+	if secondTicket.Frontmatter.ID != "T-0002" {
+		t.Fatalf("expected second ticket id to be T-0002, got %q", secondTicket.Frontmatter.ID)
+	}
+	if secondTicket.Frontmatter.Title != "Second ticket" {
+		t.Fatalf("expected second ticket title to be preserved, got %q", secondTicket.Frontmatter.Title)
+	}
+}
+
+func TestNewHonorsPriorityOverrideAndCreatedTicketValidates(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	if code := app.Run([]string{"new", root, "Ship the CLI", "--priority", "P1"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketData, err := os.ReadFile(filepath.Join(root, "tickets", "T-0001", "ticket.md"))
+	if err != nil {
+		t.Fatalf("read ticket.md: %v", err)
+	}
+
+	ticket, err := parser.ParseTicket(ticketData)
+	if err != nil {
+		t.Fatalf("parse ticket.md: %v", err)
+	}
+	if ticket.Frontmatter.Priority != "P1" {
+		t.Fatalf("expected overridden priority P1, got %q", ticket.Frontmatter.Priority)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"validate", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected validate to accept created ticket, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+}
+
+func TestNewRejectsInvalidUsage(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"new", "--priority", "P1"}, &stdout, &stderr)
+	if exitCode != 2 {
+		t.Fatalf("expected invalid new usage to return exit code 2, got %d", exitCode)
+	}
+
+	if !strings.Contains(stderr.String(), "usage: workboard new") {
+		t.Fatalf("expected usage output for invalid new command, got %q", stderr.String())
+	}
+}
+
+func TestNewRejectsUnknownPriority(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"new", root, "Ship the CLI", "--priority", "PX"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected unknown priority to fail with exit code 1, got %d", exitCode)
+	}
+
+	if !strings.Contains(stderr.String(), `unknown priority "PX"`) {
+		t.Fatalf("expected unknown priority error, got %q", stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "tickets", "T-0001")); !os.IsNotExist(err) {
+		t.Fatalf("expected ticket directory not to be created, stat err=%v", err)
 	}
 }
 
