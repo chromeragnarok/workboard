@@ -257,6 +257,138 @@ func TestNewRejectsUnknownPriority(t *testing.T) {
 	}
 }
 
+func TestNewUsesRelativeWorkboardRedirect(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	if code := app.Run([]string{"init", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"new", projectRoot, "Redirected ticket"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected new to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if _, err := os.Stat(filepath.Join(boardRoot, "tickets", "T-0001", "ticket.md")); err != nil {
+		t.Fatalf("expected redirected board ticket to exist: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(projectRoot, "tickets")); !os.IsNotExist(err) {
+		t.Fatalf("expected project root to remain non-board directory, stat err=%v", err)
+	}
+}
+
+func TestInitUsesRelativeWorkboardRedirect(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"init", projectRoot}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected init to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if _, err := os.Stat(filepath.Join(boardRoot, "project.yaml")); err != nil {
+		t.Fatalf("expected redirected board project.yaml to exist: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(projectRoot, "project.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("expected project root to remain non-board directory, stat err=%v", err)
+	}
+}
+
+func TestNewUsesAbsoluteWorkboardRedirect(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	if code := app.Run([]string{"init", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), boardRoot+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"new", projectRoot, "Absolute redirect ticket"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected new to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if _, err := os.Stat(filepath.Join(boardRoot, "tickets", "T-0001", "ticket.md")); err != nil {
+		t.Fatalf("expected absolute redirected board ticket to exist: %v", err)
+	}
+}
+
+func TestValidateUsesWorkboardRedirect(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	if code := app.Run([]string{"init", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"validate", projectRoot}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected validate to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if !strings.Contains(stdout.String(), "validation ok") {
+		t.Fatalf("expected validation success output, got %q", stdout.String())
+	}
+}
+
+func TestCommandsRejectEmptyWorkboardRedirect(t *testing.T) {
+	projectRoot := filepath.Join(t.TempDir(), "project")
+	mustMkdirAll(t, projectRoot)
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), "  \n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"validate", projectRoot}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected validate to fail for empty .workboard, got exit code %d", exitCode)
+	}
+
+	if !strings.Contains(stderr.String(), ".workboard must not be empty") {
+		t.Fatalf("expected targeted .workboard error, got %q", stderr.String())
+	}
+}
+
 func TestValidateAcceptsFreshScaffold(t *testing.T) {
 	root := t.TempDir()
 
