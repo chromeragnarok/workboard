@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromeragnarok/workboard/internal/app"
+	"github.com/chromeragnarok/workboard/internal/model"
 	"github.com/chromeragnarok/workboard/internal/parser"
 )
 
@@ -219,6 +220,177 @@ func TestNewHonorsPriorityOverrideAndCreatedTicketValidates(t *testing.T) {
 	exitCode := app.Run([]string{"validate", root}, &stdout, &stderr)
 	if exitCode != 0 {
 		t.Fatalf("expected validate to accept created ticket, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+}
+
+func TestNewWritesNormalizedDependencies(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"First dependency", "Second dependency"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected dependency ticket creation to succeed, got %d", code)
+		}
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"new",
+		root,
+		"Blocked ticket",
+		"--depends-on", "T-0002",
+		"--depends-on", "T-0001",
+		"--depends-on", "T-0002",
+	}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected new with dependencies to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	ticket := mustParseTicket(t, filepath.Join(root, "tickets", "T-0003", "ticket.md"))
+	if got, want := strings.Join(ticket.Frontmatter.Dependencies, ","), "T-0001,T-0002"; got != want {
+		t.Fatalf("expected normalized dependencies %q, got %q", want, got)
+	}
+}
+
+func TestNewRejectsMissingDependency(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"new", root, "Blocked ticket", "--depends-on", "T-9999"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected new to fail for missing dependency, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), `dependency ticket "T-9999" does not exist`) {
+		t.Fatalf("expected missing dependency error, got %q", stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "tickets", "T-0001")); !os.IsNotExist(err) {
+		t.Fatalf("expected ticket directory not to be created, stat err=%v", err)
+	}
+}
+
+func TestNewRejectsDependencyCycle(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "First ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected first ticket creation to succeed, got %d", code)
+	}
+
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"), "dependencies: []", "dependencies: [T-0002]")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"new", root, "Second ticket", "--depends-on", "T-0001"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected new to fail for dependency cycle, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "dependency cycle detected") {
+		t.Fatalf("expected cycle error, got %q", stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "tickets", "T-0002")); !os.IsNotExist(err) {
+		t.Fatalf("expected cycle to prevent ticket creation, stat err=%v", err)
+	}
+}
+
+func TestEditReplacesDependenciesAndUpdatesTimestamp(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"First dependency", "Second dependency", "Target ticket"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected ticket creation to succeed, got %d", code)
+		}
+	}
+
+	targetPath := filepath.Join(root, "tickets", "T-0003", "ticket.md")
+	replaceInFile(t, targetPath, "updated_at: "+mustParseTicket(t, targetPath).Frontmatter.UpdatedAt, "updated_at: 2026-03-12T18:00:00Z")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"edit",
+		root,
+		"T-0003",
+		"--depends-on", "T-0002",
+		"--depends-on", "T-0001",
+		"--depends-on", "T-0002",
+	}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected edit to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	ticket := mustParseTicket(t, targetPath)
+	if got, want := strings.Join(ticket.Frontmatter.Dependencies, ","), "T-0001,T-0002"; got != want {
+		t.Fatalf("expected normalized dependencies %q, got %q", want, got)
+	}
+	if ticket.Frontmatter.UpdatedAt == "2026-03-12T18:00:00Z" {
+		t.Fatalf("expected updated_at to change after edit")
+	}
+}
+
+func TestEditRejectsMissingDependency(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Target ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected ticket creation to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"edit", root, "T-0001", "--depends-on", "T-9999"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected edit to fail for missing dependency, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), `dependency ticket "T-9999" does not exist`) {
+		t.Fatalf("expected missing dependency error, got %q", stderr.String())
+	}
+
+	ticket := mustParseTicket(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"))
+	if len(ticket.Frontmatter.Dependencies) != 0 {
+		t.Fatalf("expected dependency list to remain unchanged, got %#v", ticket.Frontmatter.Dependencies)
+	}
+}
+
+func TestEditRejectsDependencyCycle(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"First ticket", "Second ticket", "Third ticket"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected ticket creation to succeed, got %d", code)
+		}
+	}
+
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"), "dependencies: []", "dependencies: [T-0002]")
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0002", "ticket.md"), "dependencies: []", "dependencies: [T-0003]")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"edit", root, "T-0003", "--depends-on", "T-0001"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected edit to fail for dependency cycle, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "dependency cycle detected") {
+		t.Fatalf("expected cycle error, got %q", stderr.String())
+	}
+
+	ticket := mustParseTicket(t, filepath.Join(root, "tickets", "T-0003", "ticket.md"))
+	if len(ticket.Frontmatter.Dependencies) != 0 {
+		t.Fatalf("expected dependency list to remain unchanged, got %#v", ticket.Frontmatter.Dependencies)
 	}
 }
 
@@ -527,6 +699,39 @@ func TestValidateAcceptsPopulatedBoardAndWindowsStyleRefs(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsDependencyCycles(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"First ticket", "Second ticket"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected ticket creation to succeed, got %d", code)
+		}
+	}
+
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"), "dependencies: []", "dependencies: [T-0002]")
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0002", "ticket.md"), "dependencies: []", "dependencies: [T-0001]")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"validate", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected validate to fail for dependency cycles, got exit code %d", exitCode)
+	}
+
+	output := stderr.String()
+	for _, expected := range []string{
+		filepath.Join("tickets", "T-0001", "ticket.md") + ": dependency cycle detected",
+		filepath.Join("tickets", "T-0002", "ticket.md") + ": dependency cycle detected",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("expected output to contain %q, got %q", expected, output)
+		}
+	}
+}
+
 func TestValidateAcceptsCRLFTicketMarkdown(t *testing.T) {
 	root := t.TempDir()
 	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
@@ -685,4 +890,38 @@ func writeFile(t *testing.T, path string, contents string) {
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
+}
+
+func replaceInFile(t *testing.T, path string, old string, new string) {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	updated := strings.Replace(string(data), old, new, 1)
+	if updated == string(data) {
+		t.Fatalf("expected to replace %q in %s", old, path)
+	}
+
+	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+func mustParseTicket(t *testing.T, path string) model.TicketDocument {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	ticket, err := parser.ParseTicket(data)
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+
+	return ticket
 }
