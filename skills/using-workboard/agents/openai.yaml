@@ -1,0 +1,4 @@
+interface:
+  display_name: "Using Workboard"
+  short_description: "Use Workboard safely from project roots"
+  default_prompt: "Use $using-workboard to manage this repository's Workboard board safely."
