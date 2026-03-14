@@ -423,10 +423,24 @@ func TestHelpPrintsAvailableCommands(t *testing.T) {
 		t.Fatalf("expected help not to write stderr, got %q", stderr.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "help", "init", "new", "release", "skill", "validate"} {
+	for _, command := range []string{"claim", "edit", "help", "init", "new", "renew", "release", "skill", "validate"} {
 		if !strings.Contains(stdout.String(), command) {
 			t.Fatalf("expected help output to list %q, got %q", command, stdout.String())
 		}
+	}
+}
+
+func TestHelpPrintsRenewCommand(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"help"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected help to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if !strings.Contains(stdout.String(), "renew") {
+		t.Fatalf("expected help output to list renew, got %q", stdout.String())
 	}
 }
 
@@ -443,10 +457,24 @@ func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 		t.Fatalf("expected missing command usage not to write stdout, got %q", stdout.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "help", "init", "new", "release", "skill", "validate"} {
+	for _, command := range []string{"claim", "edit", "help", "init", "new", "renew", "release", "skill", "validate"} {
 		if !strings.Contains(stderr.String(), command) {
 			t.Fatalf("expected usage output to list %q, got %q", command, stderr.String())
 		}
+	}
+}
+
+func TestRunWithoutArgumentsListsRenewCommand(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run(nil, &stdout, &stderr)
+	if exitCode != 2 {
+		t.Fatalf("expected missing command usage to return exit code 2, got %d", exitCode)
+	}
+
+	if !strings.Contains(stderr.String(), "renew") {
+		t.Fatalf("expected usage output to list renew, got %q", stderr.String())
 	}
 }
 
@@ -1052,6 +1080,247 @@ func TestReleaseRejectsMissingActiveClaim(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "no active claim") {
 		t.Fatalf("expected missing active claim error, got %q", stderr.String())
+	}
+}
+
+func TestRenewExtendsActiveClaimAndPreservesMetadata(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Renewed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	claimID := "claim_01HR1111111111111111111111"
+	acquiredAt := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	expiresAt := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second)
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "human-sid.yaml"), claimID, "T-0001", "human-sid", "human", acquiredAt.Format(time.RFC3339), expiresAt.Format(time.RFC3339), []string{"implement", "review"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	before := time.Now().UTC().Truncate(time.Second)
+	exitCode := app.Run([]string{"renew", root, "T-0001", "--actor", "human-sid"}, &stdout, &stderr)
+	after := time.Now().UTC().Truncate(time.Second)
+	if exitCode != 0 {
+		t.Fatalf("expected renew to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(ticketDir, "claims", "human-sid.yaml"))
+	if claim.ClaimID != claimID {
+		t.Fatalf("expected claim id %q to be preserved, got %q", claimID, claim.ClaimID)
+	}
+	if claim.ActorType != "human" {
+		t.Fatalf("expected actor type human to be preserved, got %q", claim.ActorType)
+	}
+	if claim.AcquiredAt != acquiredAt.Format(time.RFC3339) {
+		t.Fatalf("expected acquired_at %q to be preserved, got %q", acquiredAt.Format(time.RFC3339), claim.AcquiredAt)
+	}
+	if got, want := strings.Join(claim.Intent, ","), "implement,review"; got != want {
+		t.Fatalf("expected intents %q to be preserved, got %q", want, got)
+	}
+
+	newExpiresAt, err := parser.ParseUTCTimestamp(claim.ExpiresAt)
+	if err != nil {
+		t.Fatalf("parse renewed expires_at: %v", err)
+	}
+	if !newExpiresAt.After(expiresAt) {
+		t.Fatalf("expected renewed expires_at to be later than %s, got %s", expiresAt, newExpiresAt)
+	}
+	if newExpiresAt.Before(before.Add(45 * time.Minute)) || newExpiresAt.After(after.Add(45*time.Minute)) {
+		t.Fatalf("expected renewed expiry to reflect the default ttl window, got %s (before=%s after=%s)", newExpiresAt, before, after)
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(ticketDir, "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one renewal event file, got %d", len(eventPaths))
+	}
+	event := mustParseEvent(t, eventPaths[0])
+	if event.Kind != "claim-renewed" {
+		t.Fatalf("expected claim-renewed event, got %q", event.Kind)
+	}
+	if event.Actor.ID != "human-sid" || event.Actor.Type != "human" {
+		t.Fatalf("expected event actor human-sid/human, got %+v", event.Actor)
+	}
+	previousExpiresAt, ok := event.Payload["previous_expires_at"].(string)
+	if !ok || previousExpiresAt != expiresAt.Format(time.RFC3339) {
+		t.Fatalf("expected previous_expires_at %q, got %#v", expiresAt.Format(time.RFC3339), event.Payload["previous_expires_at"])
+	}
+	newExpiresAtValue, ok := event.Payload["new_expires_at"].(string)
+	if !ok || newExpiresAtValue != claim.ExpiresAt {
+		t.Fatalf("expected new_expires_at %q, got %#v", claim.ExpiresAt, event.Payload["new_expires_at"])
+	}
+}
+
+func TestRenewHonorsTTLOverride(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Renewed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"), "claim_01HR1111111111111111111111", "T-0001", "codex-main", "agent", time.Now().UTC().Add(-15*time.Minute).Truncate(time.Second).Format(time.RFC3339), time.Now().UTC().Add(5*time.Minute).Truncate(time.Second).Format(time.RFC3339), []string{"implement"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	before := time.Now().UTC().Truncate(time.Second)
+	exitCode := app.Run([]string{"renew", root, "T-0001", "--actor", "codex-main", "--ttl-minutes", "90"}, &stdout, &stderr)
+	after := time.Now().UTC().Truncate(time.Second)
+	if exitCode != 0 {
+		t.Fatalf("expected renew to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"))
+	newExpiresAt, err := parser.ParseUTCTimestamp(claim.ExpiresAt)
+	if err != nil {
+		t.Fatalf("parse renewed expires_at: %v", err)
+	}
+	if newExpiresAt.Before(before.Add(90 * time.Minute)) || newExpiresAt.After(after.Add(90*time.Minute)) {
+		t.Fatalf("expected renewed expiry to reflect the ttl override, got %s (before=%s after=%s)", newExpiresAt, before, after)
+	}
+}
+
+func TestRenewRejectsMissingActiveClaim(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Renewed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"renew", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected renew without active claim to fail, got exit code %d", exitCode)
+	}
+}
+
+func TestRenewRejectsReleasedClaim(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Renewed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	originalExpiresAt := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second).Format(time.RFC3339)
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"), "claim_01HR1111111111111111111111", "T-0001", "codex-main", "agent", time.Now().UTC().Add(-10*time.Minute).Truncate(time.Second).Format(time.RFC3339), originalExpiresAt, []string{"implement"}, "released")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"renew", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected renew on a released claim to fail, got exit code %d", exitCode)
+	}
+
+	claim := mustParseClaim(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"))
+	if claim.ExpiresAt != originalExpiresAt {
+		t.Fatalf("expected released claim to remain unchanged, got expires_at %q", claim.ExpiresAt)
+	}
+}
+
+func TestRenewRejectsExpiredClaim(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Renewed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	originalExpiresAt := time.Now().UTC().Add(-5 * time.Minute).Truncate(time.Second).Format(time.RFC3339)
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"), "claim_01HR1111111111111111111111", "T-0001", "codex-main", "agent", time.Now().UTC().Add(-30*time.Minute).Truncate(time.Second).Format(time.RFC3339), originalExpiresAt, []string{"implement"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"renew", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected renew on an expired claim to fail, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "expired") {
+		t.Fatalf("expected expired-claim error, got %q", stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"))
+	if claim.ExpiresAt != originalExpiresAt {
+		t.Fatalf("expected expired claim to remain unchanged, got expires_at %q", claim.ExpiresAt)
+	}
+}
+
+func TestRenewRejectsNonWinningImplementationClaim(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Renewed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "alpha.yaml"), "claim_01HR1111111111111111111111", "T-0001", "alpha", "agent", time.Now().UTC().Add(-30*time.Minute).Truncate(time.Second).Format(time.RFC3339), time.Now().UTC().Add(30*time.Minute).Truncate(time.Second).Format(time.RFC3339), []string{"implement"}, "active")
+	losingClaimPath := filepath.Join(ticketDir, "claims", "codex-main.yaml")
+	originalExpiresAt := time.Now().UTC().Add(5 * time.Minute).Truncate(time.Second).Format(time.RFC3339)
+	writeClaimFixture(t, losingClaimPath, "claim_01HR2222222222222222222222", "T-0001", "codex-main", "agent", time.Now().UTC().Add(-10*time.Minute).Truncate(time.Second).Format(time.RFC3339), originalExpiresAt, []string{"implement"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"renew", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected renew for a non-winning implementation claim to fail, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "alpha") {
+		t.Fatalf("expected non-winning error to mention alpha, got %q", stderr.String())
+	}
+
+	claim := mustParseClaim(t, losingClaimPath)
+	if claim.ExpiresAt != originalExpiresAt {
+		t.Fatalf("expected losing claim to remain unchanged, got expires_at %q", claim.ExpiresAt)
+	}
+	if eventPaths := mustListYAMLFiles(t, filepath.Join(ticketDir, "events")); len(eventPaths) != 0 {
+		t.Fatalf("expected no event to be written for a rejected renewal, got %d", len(eventPaths))
+	}
+}
+
+func TestRenewUsesWorkboardRedirect(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	if code := app.Run([]string{"init", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", boardRoot, "Redirected ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(boardRoot, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"), "claim_01HR1111111111111111111111", "T-0001", "codex-main", "agent", time.Now().UTC().Add(-15*time.Minute).Truncate(time.Second).Format(time.RFC3339), time.Now().UTC().Add(5*time.Minute).Truncate(time.Second).Format(time.RFC3339), []string{"implement"}, "active")
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"renew", projectRoot, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected redirected renew to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if eventPaths := mustListYAMLFiles(t, filepath.Join(ticketDir, "events")); len(eventPaths) != 1 {
+		t.Fatalf("expected one renewal event in redirected board, got %d", len(eventPaths))
 	}
 }
 
