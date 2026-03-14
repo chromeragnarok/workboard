@@ -6,6 +6,7 @@ This document is for coding agents working on the Workboard codebase.
 
 - Do not create Linear issues, stories, or subissues for Workboard unless a future task explicitly asks for them.
 - If implementation work changes code, open a GitHub PR after verification.
+- If Workboard behavior changes, update the bundled `using-workboard` skill in `skills/using-workboard/` in the same change so agent guidance stays current. Treat `skills/using-workboard/SKILL.md` and `skills/using-workboard/references/current-cli.md` as required touchpoints whenever CLI behavior, file protocol expectations, or supported workflows change.
 
 ## Mission
 
