@@ -13,6 +13,39 @@ import (
 	"github.com/chromeragnarok/workboard/internal/parser"
 )
 
+type EventRecord struct {
+	Path  string
+	Event model.Event
+}
+
+func ListEvents(root string, ticketID string) ([]EventRecord, error) {
+	paths, err := ListYAMLFiles(root, filepath.Join("tickets", ticketID, "events"))
+	if err != nil {
+		return nil, err
+	}
+
+	records := make([]EventRecord, 0, len(paths))
+	for _, relPath := range paths {
+		absPath := filepath.Join(root, relPath)
+		data, err := os.ReadFile(absPath)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", relPath, err)
+		}
+
+		var event model.Event
+		if err := parser.UnmarshalYAMLStrict(data, &event); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", relPath, err)
+		}
+
+		records = append(records, EventRecord{
+			Path:  absPath,
+			Event: event,
+		})
+	}
+
+	return records, nil
+}
+
 func AppendEvent(root string, ticketID string, actorID string, kind string, event model.Event) (string, error) {
 	baseFilename := fmt.Sprintf(
 		"%s__%s__%s.yaml",
