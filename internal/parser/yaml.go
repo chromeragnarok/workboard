@@ -7,6 +7,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func MarshalYAML(value any) ([]byte, error) {
+	data, err := yaml.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
 func UnmarshalYAMLStrict(data []byte, out any) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)

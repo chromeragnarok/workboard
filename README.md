@@ -10,6 +10,8 @@ Milestone 1 is implemented today with:
 - `workboard init [path]`
 - `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
 - `workboard edit [path] <ticket-id> --depends-on T-0001...`
+- `workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes 45] [--intent implement]...`
+- `workboard release [path] <ticket-id> --actor <actor-id>`
 - `workboard skill`
 - `workboard validate [path]`
 
@@ -21,6 +23,8 @@ make install-home
 workboard skill
 workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
+workboard claim ./example-board T-0001 --actor codex-main
+workboard release ./example-board T-0001 --actor codex-main
 workboard edit ./example-board T-0001 --depends-on T-0003
 workboard validate ./example-board
 ```
@@ -39,7 +43,7 @@ or:
 /absolute/path/to/shared/workboard
 ```
 
-When `.workboard` is present, `workboard init`, `workboard new`, `workboard edit`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
+When `.workboard` is present, `workboard init`, `workboard new`, `workboard edit`, `workboard claim`, `workboard release`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
 
 On macOS you can choose either install path:
 
@@ -80,6 +84,19 @@ Installs to `/usr/local/bin/workboard`.
 - failing if the target ticket or any dependency ticket does not exist
 - rejecting dependency cycles before writing canonical files
 
+`claim` currently supports:
+- creating or replacing the caller's claim file under `tickets/<id>/claims/`
+- defaulting `--type` to `agent`
+- defaulting `--ttl-minutes` from `project.yaml`
+- defaulting `--intent` to `implement`
+- appending a `claim-acquired` event under `tickets/<id>/events/`
+- returning a non-zero exit code when the claim is recorded but loses to an existing active implementation claim
+
+`release` currently supports:
+- marking the caller's active claim as `released`
+- appending a `claim-released` event under `tickets/<id>/events/`
+- returning a non-zero exit code when the actor has no active claim on the ticket
+
 `validate` checks:
 - YAML and frontmatter parseability for canonical files
 - duplicate agent and ticket IDs
@@ -97,6 +114,12 @@ Example output after `new`:
 
 ```text
 created ticket T-0001 at /absolute/path/to/example-board/tickets/T-0001
+```
+
+Example output after `claim`:
+
+```text
+claimed ticket T-0001 for codex-main
 ```
 
 ## Product intent
