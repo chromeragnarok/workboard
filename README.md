@@ -7,6 +7,7 @@ This project should be implemented in **Go** and designed to run on **macOS, Win
 ## Current status
 
 Milestone 1 is implemented today with:
+- `workboard help`
 - `workboard init [path]`
 - `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
 - `workboard edit [path] <ticket-id> --depends-on T-0001...`
@@ -20,6 +21,7 @@ Quick start:
 ```bash
 make build
 make install-home
+workboard help
 workboard skill
 workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
@@ -60,6 +62,8 @@ sudo make install-local
 Installs to `/usr/local/bin/workboard`.
 
 `make install` is intentionally non-defaulting and will ask you to choose one of the explicit install targets. If you use `install-home`, make sure `~/bin` is on your `PATH`.
+
+`workboard help` prints the current top-level command list so you can discover the supported CLI surface without triggering a usage error first.
 
 `workboard skill` installs the bundled `using-workboard` skill into any detected personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`. It skips targets where the skill is already installed, reports each detected target, and returns a non-zero exit code if every detected target already has the skill or if none of those supported homes exist.
 

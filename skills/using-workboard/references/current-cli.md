@@ -1,9 +1,13 @@
 # Current CLI
 
-This repository's current CLI surface is `init`, `new`, `edit`, `skill`, and `validate`. Verify a newer binary before using other verbs.
+This repository's current CLI surface is `help`, `init`, `new`, `edit`, `claim`, `release`, `skill`, and `validate`. Verify a newer binary before using other verbs.
 
 ## Commands
 
+- `workboard help`
+  - Takes no positional arguments.
+  - Prints the top-level usage line plus the available command list.
+  - Returns exit code `0`.
 - `workboard init [path]`
   - Default path is `.`.
   - Creates the board scaffold at the board root or redirected board from `.workboard`.
@@ -21,6 +25,18 @@ This repository's current CLI surface is `init`, `new`, `edit`, `skill`, and `va
   - Replaces the ticket's `dependencies` list with the provided values.
   - Refreshes `updated_at`.
   - Fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle.
+- `workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]...`
+  - Default path is `.`.
+  - `--actor` is required.
+  - Defaults `--type` to `agent`.
+  - Defaults `--ttl-minutes` from `project.yaml`.
+  - Defaults `--intent` to `implement` when none are provided.
+  - Writes or replaces the actor claim file and appends a `claim-acquired` event.
+- `workboard release [path] <ticket-id> --actor <actor-id>`
+  - Default path is `.`.
+  - `--actor` is required.
+  - Marks the actor's active claim as released.
+  - Appends a `claim-released` event.
 - `workboard skill`
   - Takes no positional arguments.
   - Detects supported personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`.
@@ -61,8 +77,6 @@ This repository's current CLI surface is `init`, `new`, `edit`, `skill`, and `va
 ## Not Implemented Here Today
 
 - `show`
-- `claim`
-- `release`
 - `event`
 - `index`
 - `doctor`
