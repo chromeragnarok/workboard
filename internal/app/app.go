@@ -38,6 +38,12 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		return 0
+	case cli.CommandSkill:
+		if err := runSkill(stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case cli.CommandValidate:
 		if err := runValidate(command.Path, stdout, stderr); err != nil {
 			return 1
