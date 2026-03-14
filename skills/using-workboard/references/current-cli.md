@@ -1,6 +1,6 @@
 # Current CLI
 
-This repository's current CLI surface is `help`, `init`, `new`, `edit`, `claim`, `release`, `skill`, and `validate`. Verify a newer binary before using other verbs.
+This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`, `claim`, `release`, `show`, `skill`, and `validate`. Verify a newer binary before using other verbs.
 
 ## Commands
 
@@ -8,6 +8,17 @@ This repository's current CLI surface is `help`, `init`, `new`, `edit`, `claim`,
   - Takes no positional arguments.
   - Prints the top-level usage line plus the available command list.
   - Returns exit code `0`.
+- `workboard index [path]`
+  - Default path is `.`.
+  - Rebuilds derived discovery files from canonical tickets, claims, and events.
+  - Writes:
+    - `indexes/tickets_by_status.json`
+    - `indexes/open_claims.json`
+    - `indexes/agent_picklist.json`
+    - `queues/ready.txt`
+    - `queues/blocked.txt`
+    - `queues/in_progress.txt`
+  - Treats expired claims as inactive in derived views without mutating canonical claim files.
 - `workboard init [path]`
   - Default path is `.`.
   - Creates the board scaffold at the board root or redirected board from `.workboard`.
@@ -37,6 +48,10 @@ This repository's current CLI surface is `help`, `init`, `new`, `edit`, `claim`,
   - `--actor` is required.
   - Marks the actor's active claim as released.
   - Appends a `claim-released` event.
+- `workboard show [path] <ticket-id>`
+  - Default path is `.`.
+  - Reads canonical ticket, claim, and event files directly and does not require prebuilt indexes.
+  - Prints a compact summary with dependency status, derived readiness, winning or contested implementation claim state, linked document paths, and recent events.
 - `workboard skill`
   - Takes no positional arguments.
   - Detects supported personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`.
@@ -66,6 +81,15 @@ This repository's current CLI surface is `help`, `init`, `new`, `edit`, `claim`,
 - Relative `.workboard` targets are resolved from the directory containing `.workboard`.
 - When working inside an application repository that points to a shared board, use the project root path and let the CLI resolve the redirect.
 
+## Discovery Views
+
+- `tickets_by_status.json` groups projected tickets by authored status while retaining derived fields such as readiness, blocked reasons, active claims, winning claim, contested state, and last activity time.
+- `open_claims.json` includes only active, unexpired claims and marks the winning implementation claim plus contested tickets.
+- `agent_picklist.json` currently exposes `ready_unclaimed` and `blocked_needing_human` arrays for lightweight agent routing.
+- `ready.txt` contains one ready unclaimed ticket ID per line.
+- `blocked.txt` contains `T-####<tab><reason>` lines for actionable tickets blocked by dependencies or similar conditions.
+- `in_progress.txt` contains `T-####<tab><actor-id>` lines for tickets with an active winning implementation claim.
+
 ## Validation Coverage
 
 - strict YAML parsing for `project.yaml`, agents, claims, and events
@@ -79,8 +103,6 @@ This repository's current CLI surface is `help`, `init`, `new`, `edit`, `claim`,
 
 ## Not Implemented Here Today
 
-- `show`
 - `event`
-- `index`
 - `doctor`
 - `reconcile`

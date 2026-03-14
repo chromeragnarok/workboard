@@ -11,8 +11,10 @@ const (
 	CommandInit     = "init"
 	CommandEdit     = "edit"
 	CommandHelp     = "help"
+	CommandIndex    = "index"
 	CommandNew      = "new"
 	CommandRelease  = "release"
+	CommandShow     = "show"
 	CommandSkill    = "skill"
 	CommandValidate = "validate"
 )
@@ -36,7 +38,7 @@ func Parse(args []string) (Command, error) {
 	}
 
 	switch args[0] {
-	case CommandInit, CommandValidate:
+	case CommandIndex, CommandInit, CommandValidate:
 		return parsePathCommand(args)
 	case CommandClaim:
 		return parseClaimCommand(args)
@@ -48,6 +50,8 @@ func Parse(args []string) (Command, error) {
 		return parseNewCommand(args)
 	case CommandRelease:
 		return parseReleaseCommand(args)
+	case CommandShow:
+		return parseShowCommand(args)
 	case CommandSkill:
 		return parseSkillCommand(args)
 	default:
@@ -247,6 +251,35 @@ func parseReleaseCommand(args []string) (Command, error) {
 	return command, nil
 }
 
+func parseShowCommand(args []string) (Command, error) {
+	command := Command{Name: CommandShow, Path: "."}
+	positionals := make([]string, 0, 2)
+
+	for idx := 1; idx < len(args); idx++ {
+		arg := args[idx]
+		if strings.HasPrefix(arg, "--") {
+			return Command{}, showUsageError()
+		}
+		positionals = append(positionals, arg)
+	}
+
+	switch len(positionals) {
+	case 1:
+		command.TicketID = positionals[0]
+	case 2:
+		command.Path = positionals[0]
+		command.TicketID = positionals[1]
+	default:
+		return Command{}, showUsageError()
+	}
+
+	if strings.TrimSpace(command.TicketID) == "" {
+		return Command{}, showUsageError()
+	}
+
+	return command, nil
+}
+
 func parseSkillCommand(args []string) (Command, error) {
 	if len(args) != 1 {
 		return Command{}, skillUsageError()
@@ -265,15 +298,17 @@ func parseHelpCommand(args []string) (Command, error) {
 
 func HelpText() string {
 	return strings.Join([]string{
-		"usage: workboard <claim|edit|help|init|new|release|skill|validate> ...",
+		"usage: workboard <claim|edit|help|index|init|new|release|show|skill|validate> ...",
 		"",
 		"available commands:",
 		"  claim     acquire a claim for a ticket",
 		"  edit      update ticket fields supported by the CLI",
 		"  help      show available commands",
+		"  index     rebuild derived indexes and queues",
 		"  init      create a new workboard scaffold",
 		"  new       create a new ticket",
 		"  release   release an active claim",
+		"  show      display a compact ticket summary",
 		"  skill     install the bundled using-workboard skill",
 		"  validate  validate canonical workboard files",
 	}, "\n")
@@ -305,4 +340,8 @@ func skillUsageError() error {
 
 func helpUsageError() error {
 	return fmt.Errorf("usage: workboard help")
+}
+
+func showUsageError() error {
+	return fmt.Errorf("usage: workboard show [path] <ticket-id>")
 }

@@ -99,6 +99,62 @@ func TestParseEditDefaultsPathToCurrentDirectory(t *testing.T) {
 	}
 }
 
+func TestParseIndexDefaultsPathToCurrentDirectory(t *testing.T) {
+	command, err := Parse([]string{"index"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != CommandIndex {
+		t.Fatalf("expected command name %q, got %q", CommandIndex, command.Name)
+	}
+	if command.Path != "." {
+		t.Fatalf("expected default path '.', got %q", command.Path)
+	}
+}
+
+func TestParseIndexAcceptsExplicitPath(t *testing.T) {
+	command, err := Parse([]string{"index", "./example-board"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Path != "./example-board" {
+		t.Fatalf("expected provided path to be preserved, got %q", command.Path)
+	}
+}
+
+func TestParseShowDefaultsPathToCurrentDirectory(t *testing.T) {
+	command, err := Parse([]string{"show", "T-0003"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != CommandShow {
+		t.Fatalf("expected command name %q, got %q", CommandShow, command.Name)
+	}
+	if command.Path != "." {
+		t.Fatalf("expected default path '.', got %q", command.Path)
+	}
+	if command.TicketID != "T-0003" {
+		t.Fatalf("expected ticket id T-0003, got %q", command.TicketID)
+	}
+}
+
+func TestParseShowAcceptsPathAndTicketID(t *testing.T) {
+	command, err := Parse([]string{"show", "./example-board", "T-0003"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Path != "./example-board" {
+		t.Fatalf("expected provided path to be preserved, got %q", command.Path)
+	}
+	if command.TicketID != "T-0003" {
+		t.Fatalf("expected ticket id T-0003, got %q", command.TicketID)
+	}
+}
+
 func TestParseNewRejectsMissingTitle(t *testing.T) {
 	if _, err := Parse([]string{"new", "--priority", "P1"}); err == nil {
 		t.Fatalf("expected parse to fail when title is missing")
@@ -114,6 +170,12 @@ func TestParseEditRejectsMissingTicketID(t *testing.T) {
 func TestParseEditRejectsMissingEditFlags(t *testing.T) {
 	if _, err := Parse([]string{"edit", "T-0003"}); err == nil {
 		t.Fatalf("expected parse to fail when no supported edit flags are provided")
+	}
+}
+
+func TestParseShowRejectsMissingTicketID(t *testing.T) {
+	if _, err := Parse([]string{"show"}); err == nil {
+		t.Fatalf("expected parse to fail when ticket id is missing")
 	}
 }
 
