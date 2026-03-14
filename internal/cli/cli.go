@@ -463,7 +463,7 @@ func claimUsageError() error {
 }
 
 func eventUsageError() error {
-	return fmt.Errorf("usage: workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]")
+	return fmt.Errorf("usage: workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...")
 }
 
 func renewUsageError() error {
