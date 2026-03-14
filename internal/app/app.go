@@ -57,6 +57,12 @@ func RunWithIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Write
 			return 1
 		}
 		return 0
+	case cli.CommandRenew:
+		if err := runRenew(command.Path, command.TicketID, command.ActorID, command.TTLMinutes, stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case cli.CommandRelease:
 		if err := runRelease(command.Path, command.TicketID, command.ActorID, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)

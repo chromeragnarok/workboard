@@ -12,6 +12,7 @@ const (
 	CommandEdit     = "edit"
 	CommandHelp     = "help"
 	CommandNew      = "new"
+	CommandRenew    = "renew"
 	CommandRelease  = "release"
 	CommandSkill    = "skill"
 	CommandValidate = "validate"
@@ -46,6 +47,8 @@ func Parse(args []string) (Command, error) {
 		return parseHelpCommand(args)
 	case CommandNew:
 		return parseNewCommand(args)
+	case CommandRenew:
+		return parseRenewCommand(args)
 	case CommandRelease:
 		return parseReleaseCommand(args)
 	case CommandSkill:
@@ -247,6 +250,54 @@ func parseReleaseCommand(args []string) (Command, error) {
 	return command, nil
 }
 
+func parseRenewCommand(args []string) (Command, error) {
+	command := Command{Name: CommandRenew, Path: "."}
+	positionals := make([]string, 0, 2)
+
+	for idx := 1; idx < len(args); idx++ {
+		arg := args[idx]
+		switch arg {
+		case "--actor":
+			if idx+1 >= len(args) {
+				return Command{}, renewUsageError()
+			}
+			command.ActorID = args[idx+1]
+			idx++
+		case "--ttl-minutes":
+			if idx+1 >= len(args) {
+				return Command{}, renewUsageError()
+			}
+			value, err := strconv.Atoi(args[idx+1])
+			if err != nil || value <= 0 {
+				return Command{}, renewUsageError()
+			}
+			command.TTLMinutes = value
+			idx++
+		default:
+			if strings.HasPrefix(arg, "--") {
+				return Command{}, renewUsageError()
+			}
+			positionals = append(positionals, arg)
+		}
+	}
+
+	switch len(positionals) {
+	case 1:
+		command.TicketID = positionals[0]
+	case 2:
+		command.Path = positionals[0]
+		command.TicketID = positionals[1]
+	default:
+		return Command{}, renewUsageError()
+	}
+
+	if strings.TrimSpace(command.TicketID) == "" || strings.TrimSpace(command.ActorID) == "" {
+		return Command{}, renewUsageError()
+	}
+
+	return command, nil
+}
+
 func parseSkillCommand(args []string) (Command, error) {
 	if len(args) != 1 {
 		return Command{}, skillUsageError()
@@ -265,7 +316,7 @@ func parseHelpCommand(args []string) (Command, error) {
 
 func HelpText() string {
 	return strings.Join([]string{
-		"usage: workboard <claim|edit|help|init|new|release|skill|validate> ...",
+		"usage: workboard <claim|edit|help|init|new|renew|release|skill|validate> ...",
 		"",
 		"available commands:",
 		"  claim     acquire a claim for a ticket",
@@ -273,6 +324,7 @@ func HelpText() string {
 		"  help      show available commands",
 		"  init      create a new workboard scaffold",
 		"  new       create a new ticket",
+		"  renew     extend an active claim without resetting priority",
 		"  release   release an active claim",
 		"  skill     install the bundled using-workboard skill",
 		"  validate  validate canonical workboard files",
@@ -293,6 +345,10 @@ func editUsageError() error {
 
 func claimUsageError() error {
 	return fmt.Errorf("usage: workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]")
+}
+
+func renewUsageError() error {
+	return fmt.Errorf("usage: workboard renew [path] <ticket-id> --actor <actor-id> [--ttl-minutes <minutes>]")
 }
 
 func releaseUsageError() error {
