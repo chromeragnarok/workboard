@@ -41,8 +41,11 @@ This repository's current CLI surface is `help`, `init`, `new`, `edit`, `claim`,
   - Takes no positional arguments.
   - Detects supported personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`.
   - Installs the bundled `using-workboard` skill into each missing `<home>/skills/using-workboard` target.
-  - Leaves existing installs untouched and reports them.
-  - Fails when every detected target already has the skill or when none of the supported homes exist.
+  - Prompts before overwriting each existing target directory:
+    - `yes` overwrites only the current target
+    - `no` skips only the current target
+    - `all` overwrites the current and remaining existing targets in the same run
+  - Fails when every detected target is skipped, when prompting is required but stdin is non-interactive, or when none of the supported homes exist.
 - `workboard validate [path]`
   - Default path is `.`.
   - Validates canonical files without mutating them.

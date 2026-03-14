@@ -128,10 +128,14 @@ Run `workboard skill`.
 Expect:
 - detection of supported personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`
 - installation of the bundled `using-workboard` files into each missing `<home>/skills/using-workboard` target
-- existing installs to be preserved and reported instead of overwritten
+- a prompt for each existing target directory:
+  - `yes` overwrites only the current target
+  - `no` skips only the current target
+  - `all` overwrites the current target and every remaining existing target in the same run
+- non-interactive stdin to fail clearly when an overwrite decision is required
 
 Treat these as expected non-zero outcomes, not surprises:
-- every detected target already has `using-workboard`
+- every detected target is skipped
 - none of the supported agent homes exist on the current machine
 
 ### Update ticket documents manually
