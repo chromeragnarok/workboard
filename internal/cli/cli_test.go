@@ -297,6 +297,43 @@ func TestParseReleaseAcceptsPathTicketIDAndActor(t *testing.T) {
 	}
 }
 
+func TestParseRenewDefaultsPathAndTTL(t *testing.T) {
+	command, err := Parse([]string{"renew", "T-0001", "--actor", "codex-main"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != "renew" {
+		t.Fatalf("expected command name %q, got %q", "renew", command.Name)
+	}
+	if command.Path != "." {
+		t.Fatalf("expected default path '.', got %q", command.Path)
+	}
+	if command.TicketID != "T-0001" {
+		t.Fatalf("expected ticket id T-0001, got %q", command.TicketID)
+	}
+	if command.ActorID != "codex-main" {
+		t.Fatalf("expected actor id codex-main, got %q", command.ActorID)
+	}
+	if command.TTLMinutes != 0 {
+		t.Fatalf("expected ttl minutes to default later in app, got %d", command.TTLMinutes)
+	}
+}
+
+func TestParseRenewAcceptsPathAndTTL(t *testing.T) {
+	command, err := Parse([]string{"renew", "./example-board", "T-0001", "--actor", "codex-main", "--ttl-minutes", "30"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Path != "./example-board" {
+		t.Fatalf("expected provided path to be preserved, got %q", command.Path)
+	}
+	if command.TTLMinutes != 30 {
+		t.Fatalf("expected ttl minutes 30, got %d", command.TTLMinutes)
+	}
+}
+
 func TestParseClaimRejectsMissingActor(t *testing.T) {
 	if _, err := Parse([]string{"claim", "T-0001"}); err == nil {
 		t.Fatalf("expected parse to fail when actor is missing")
@@ -312,5 +349,17 @@ func TestParseClaimRejectsInvalidTTLMinutes(t *testing.T) {
 func TestParseReleaseRejectsMissingActor(t *testing.T) {
 	if _, err := Parse([]string{"release", "T-0001"}); err == nil {
 		t.Fatalf("expected parse to fail when actor is missing")
+	}
+}
+
+func TestParseRenewRejectsMissingActor(t *testing.T) {
+	if _, err := Parse([]string{"renew", "T-0001"}); err == nil {
+		t.Fatalf("expected parse to fail when actor is missing")
+	}
+}
+
+func TestParseRenewRejectsInvalidTTLMinutes(t *testing.T) {
+	if _, err := Parse([]string{"renew", "T-0001", "--actor", "codex-main", "--ttl-minutes", "0"}); err == nil {
+		t.Fatalf("expected parse to fail when ttl minutes is invalid")
 	}
 }

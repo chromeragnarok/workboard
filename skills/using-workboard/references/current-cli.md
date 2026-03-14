@@ -1,6 +1,6 @@
 # Current CLI
 
-This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`, `claim`, `release`, `show`, `skill`, and `validate`. Verify a newer binary before using other verbs.
+This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `show`, `skill`, and `validate`. Verify a newer binary before using other verbs.
 
 ## Commands
 
@@ -43,6 +43,14 @@ This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`,
   - Defaults `--ttl-minutes` from `project.yaml`.
   - Defaults `--intent` to `implement` when none are provided.
   - Writes or replaces the actor claim file and appends a `claim-acquired` event.
+- `workboard renew [path] <ticket-id> --actor <actor-id> [--ttl-minutes <minutes>]`
+  - Default path is `.`.
+  - `--actor` is required.
+  - Defaults `--ttl-minutes` from `project.yaml`.
+  - Keeps `claim_id`, `acquired_at`, `actor_type`, and `intent` unchanged.
+  - Updates only `expires_at`, never shortening a live claim.
+  - Appends a `claim-renewed` event.
+  - Fails when the actor has no active claim, the claim is expired, or an implementation claim is no longer winning.
 - `workboard release [path] <ticket-id> --actor <actor-id>`
   - Default path is `.`.
   - `--actor` is required.
