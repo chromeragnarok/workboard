@@ -1158,6 +1158,9 @@ func TestRunEventUsesRedirectedWorkboardRoot(t *testing.T) {
 	if len(eventPaths) != 1 {
 		t.Fatalf("expected one event file in redirected board, got %d", len(eventPaths))
 	}
+	if _, err := os.Stat(filepath.Join(projectRoot, "tickets")); !os.IsNotExist(err) {
+		t.Fatalf("expected project root to remain non-board directory, stat err=%v", err)
+	}
 }
 
 func TestRunEventDefaultsActorTypeToAgent(t *testing.T) {
@@ -1275,6 +1278,9 @@ func TestRunEventRejectsMissingTicketWithoutWrites(t *testing.T) {
 	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
 	if len(eventPaths) != 0 {
 		t.Fatalf("expected no event files on existing tickets, got %d", len(eventPaths))
+	}
+	if _, err := os.Stat(filepath.Join(root, "tickets", "T-0002")); !os.IsNotExist(err) {
+		t.Fatalf("expected missing ticket path to remain absent, stat err=%v", err)
 	}
 }
 
