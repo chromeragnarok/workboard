@@ -1,17 +1,20 @@
 package app
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	bundledskills "github.com/chromeragnarok/workboard/skills"
 )
 
 const bundledSkillName = "using-workboard"
 
-func runSkill(stdout io.Writer) error {
+func runSkill(stdin io.Reader, stdout io.Writer) error {
 	files, err := bundledskills.UsingWorkboardFiles()
 	if err != nil {
 		return fmt.Errorf("load bundled %s skill: %w", bundledSkillName, err)
@@ -25,6 +28,19 @@ func runSkill(stdout io.Writer) error {
 		return fmt.Errorf("no supported skill homes found; checked ~/.agents, ~/.codex, and ~/.claude")
 	}
 
+	prompter := newOverwritePrompter(stdin, stdout)
+	if !prompter.interactive {
+		for _, target := range targets {
+			exists, err := pathExists(target)
+			if err != nil {
+				return fmt.Errorf("stat %s: %w", target, err)
+			}
+			if exists {
+				return fmt.Errorf("interactive stdin is required to choose whether to overwrite existing %s installs", bundledSkillName)
+			}
+		}
+	}
+
 	installedCount := 0
 	for _, target := range targets {
 		exists, err := pathExists(target)
@@ -32,7 +48,21 @@ func runSkill(stdout io.Writer) error {
 			return fmt.Errorf("stat %s: %w", target, err)
 		}
 		if exists {
-			fmt.Fprintf(stdout, "%s already installed at %s\n", bundledSkillName, target)
+			overwrite, err := prompter.shouldOverwrite(target)
+			if err != nil {
+				return err
+			}
+			if !overwrite {
+				fmt.Fprintf(stdout, "skipped %s at %s\n", bundledSkillName, target)
+				continue
+			}
+
+			if err := overwriteBundledSkill(target, files); err != nil {
+				return err
+			}
+
+			fmt.Fprintf(stdout, "overwrote %s at %s\n", bundledSkillName, target)
+			installedCount++
 			continue
 		}
 
@@ -45,10 +75,85 @@ func runSkill(stdout io.Writer) error {
 	}
 
 	if installedCount == 0 {
-		return fmt.Errorf("%s is already installed in all detected skill directories", bundledSkillName)
+		return fmt.Errorf("%s was not installed or overwritten in any detected skill directories", bundledSkillName)
 	}
 
 	return nil
+}
+
+type overwritePrompter struct {
+	reader       *bufio.Reader
+	stdout       io.Writer
+	interactive  bool
+	overwriteAll bool
+}
+
+func newOverwritePrompter(stdin io.Reader, stdout io.Writer) overwritePrompter {
+	return overwritePrompter{
+		reader:      bufio.NewReader(stdinReader(stdin)),
+		stdout:      stdout,
+		interactive: stdinSupportsPrompts(stdin),
+	}
+}
+
+func (p *overwritePrompter) shouldOverwrite(target string) (bool, error) {
+	if p.overwriteAll {
+		return true, nil
+	}
+	if !p.interactive {
+		return false, fmt.Errorf("interactive stdin is required to choose whether to overwrite existing %s installs", bundledSkillName)
+	}
+
+	for {
+		fmt.Fprintf(p.stdout, "%s already exists at %s. Overwrite? [yes/no/all]: ", bundledSkillName, target)
+
+		answer, err := p.reader.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return false, fmt.Errorf("read overwrite response: %w", err)
+		}
+
+		answer = strings.ToLower(strings.TrimSpace(answer))
+		switch answer {
+		case "yes":
+			return true, nil
+		case "no":
+			return false, nil
+		case "all":
+			p.overwriteAll = true
+			return true, nil
+		}
+
+		if errors.Is(err, io.EOF) {
+			return false, fmt.Errorf("interactive stdin ended before an overwrite choice was provided")
+		}
+
+		fmt.Fprintln(p.stdout, "please answer yes, no, or all")
+	}
+}
+
+func stdinReader(stdin io.Reader) io.Reader {
+	if stdin == nil {
+		return strings.NewReader("")
+	}
+	return stdin
+}
+
+func stdinSupportsPrompts(stdin io.Reader) bool {
+	if stdin == nil {
+		return false
+	}
+
+	file, ok := stdin.(*os.File)
+	if !ok {
+		return true
+	}
+
+	info, err := file.Stat()
+	if err != nil {
+		return false
+	}
+
+	return info.Mode()&os.ModeCharDevice != 0
 }
 
 func detectSkillTargets() ([]string, error) {
@@ -108,6 +213,18 @@ func installBundledSkill(target string, files []bundledskills.File) error {
 		return fmt.Errorf("create %s: %w", target, err)
 	}
 
+	return writeBundledSkillFiles(target, files)
+}
+
+func overwriteBundledSkill(target string, files []bundledskills.File) error {
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", target, err)
+	}
+
+	return writeBundledSkillFiles(target, files)
+}
+
+func writeBundledSkillFiles(target string, files []bundledskills.File) error {
 	for _, file := range files {
 		path := filepath.Join(target, filepath.FromSlash(file.Path))
 		if err := writeFileAtomically(path, file.Contents, 0o644); err != nil {

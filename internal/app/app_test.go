@@ -587,7 +587,7 @@ func TestRunSkillInstallsUsingWorkboardIntoDetectedHomes(t *testing.T) {
 	}
 }
 
-func TestRunSkillSkipsExistingTargetsAndInstallsMissingOnes(t *testing.T) {
+func TestRunSkillOverwritesExistingTargetWhenUserAnswersYes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
@@ -599,7 +599,7 @@ func TestRunSkillSkipsExistingTargetsAndInstallsMissingOnes(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	exitCode := app.Run([]string{"skill"}, &stdout, &stderr)
+	exitCode := app.RunWithIO([]string{"skill"}, strings.NewReader("yes\n"), &stdout, &stderr)
 	if exitCode != 0 {
 		t.Fatalf("expected skill to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
 	}
@@ -608,8 +608,8 @@ func TestRunSkillSkipsExistingTargetsAndInstallsMissingOnes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read existing codex skill: %v", err)
 	}
-	if string(skillContents) != "keep me\n" {
-		t.Fatalf("expected existing codex skill to be preserved, got %q", string(skillContents))
+	if string(skillContents) == "keep me\n" {
+		t.Fatalf("expected existing codex skill to be overwritten, got %q", string(skillContents))
 	}
 
 	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "using-workboard", "SKILL.md")); err != nil {
@@ -617,15 +617,120 @@ func TestRunSkillSkipsExistingTargetsAndInstallsMissingOnes(t *testing.T) {
 	}
 
 	output := stdout.String()
-	if !strings.Contains(output, "using-workboard already installed at") {
-		t.Fatalf("expected already-installed output, got %q", output)
+	if !strings.Contains(output, "Overwrite? [yes/no/all]") {
+		t.Fatalf("expected overwrite prompt, got %q", output)
+	}
+	if !strings.Contains(output, "overwrote using-workboard at") {
+		t.Fatalf("expected overwrite output, got %q", output)
+	}
+}
+
+func TestRunSkillSkipsExistingTargetWhenUserAnswersNo(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	existingSkillDir := filepath.Join(home, ".codex", "skills", "using-workboard")
+	mustMkdirAll(t, existingSkillDir)
+	writeFile(t, filepath.Join(existingSkillDir, "SKILL.md"), "keep me\n")
+	mustMkdirAll(t, filepath.Join(home, ".claude"))
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.RunWithIO([]string{"skill"}, strings.NewReader("no\n"), &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected skill to succeed when another target installs, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	skillContents, err := os.ReadFile(filepath.Join(existingSkillDir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read existing codex skill: %v", err)
+	}
+	if string(skillContents) != "keep me\n" {
+		t.Fatalf("expected existing codex skill to remain unchanged, got %q", string(skillContents))
+	}
+
+	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "using-workboard", "SKILL.md")); err != nil {
+		t.Fatalf("expected missing claude install to be created: %v", err)
+	}
+
+	output := stdout.String()
+	if !strings.Contains(output, "skipped using-workboard at") {
+		t.Fatalf("expected skipped output, got %q", output)
 	}
 	if !strings.Contains(output, "installed using-workboard to") {
 		t.Fatalf("expected install output, got %q", output)
 	}
 }
 
-func TestRunSkillFailsWhenAllDetectedTargetsAlreadyInstalled(t *testing.T) {
+func TestRunSkillOverwritesRemainingTargetsWhenUserAnswersAll(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	for _, rel := range []string{".agents", ".codex"} {
+		skillDir := filepath.Join(home, rel, "skills", "using-workboard")
+		mustMkdirAll(t, skillDir)
+		writeFile(t, filepath.Join(skillDir, "SKILL.md"), "keep me\n")
+	}
+	mustMkdirAll(t, filepath.Join(home, ".claude"))
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.RunWithIO([]string{"skill"}, strings.NewReader("all\n"), &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected skill to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	for _, rel := range []string{
+		filepath.Join(".agents", "skills", "using-workboard", "SKILL.md"),
+		filepath.Join(".codex", "skills", "using-workboard", "SKILL.md"),
+		filepath.Join(".claude", "skills", "using-workboard", "SKILL.md"),
+	} {
+		contents, err := os.ReadFile(filepath.Join(home, rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		if string(contents) == "keep me\n" {
+			t.Fatalf("expected %s to be overwritten or installed, got %q", rel, string(contents))
+		}
+	}
+
+	if count := strings.Count(stdout.String(), "Overwrite? [yes/no/all]"); count != 1 {
+		t.Fatalf("expected one overwrite prompt when answering all, got %d in %q", count, stdout.String())
+	}
+}
+
+func TestRunSkillRepromptsAfterInvalidAnswer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	skillDir := filepath.Join(home, ".codex", "skills", "using-workboard")
+	mustMkdirAll(t, skillDir)
+	writeFile(t, filepath.Join(skillDir, "SKILL.md"), "keep me\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.RunWithIO([]string{"skill"}, strings.NewReader("maybe\nyes\n"), &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected skill to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	contents, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read existing codex skill: %v", err)
+	}
+	if string(contents) == "keep me\n" {
+		t.Fatalf("expected invalid answer flow to end in overwrite, got %q", string(contents))
+	}
+
+	if !strings.Contains(stdout.String(), "please answer yes, no, or all") {
+		t.Fatalf("expected invalid-answer guidance, got %q", stdout.String())
+	}
+}
+
+func TestRunSkillFailsWhenAllDetectedTargetsAreSkipped(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
@@ -633,22 +738,24 @@ func TestRunSkillFailsWhenAllDetectedTargetsAlreadyInstalled(t *testing.T) {
 		filepath.Join(".codex", "skills", "using-workboard"),
 		filepath.Join(".claude", "skills", "using-workboard"),
 	} {
-		mustMkdirAll(t, filepath.Join(home, rel))
+		skillDir := filepath.Join(home, rel)
+		mustMkdirAll(t, skillDir)
+		writeFile(t, filepath.Join(skillDir, "SKILL.md"), "keep me\n")
 	}
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	exitCode := app.Run([]string{"skill"}, &stdout, &stderr)
+	exitCode := app.RunWithIO([]string{"skill"}, strings.NewReader("no\nno\n"), &stdout, &stderr)
 	if exitCode != 1 {
-		t.Fatalf("expected skill to fail when all targets already exist, got exit code %d", exitCode)
+		t.Fatalf("expected skill to fail when all targets are skipped, got exit code %d", exitCode)
 	}
 
-	if !strings.Contains(stdout.String(), "using-workboard already installed at") {
-		t.Fatalf("expected already-installed stdout, got %q", stdout.String())
+	if !strings.Contains(stdout.String(), "skipped using-workboard at") {
+		t.Fatalf("expected skipped stdout, got %q", stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "already installed in all detected skill directories") {
-		t.Fatalf("expected already-installed error, got %q", stderr.String())
+	if !strings.Contains(stderr.String(), "not installed or overwritten") {
+		t.Fatalf("expected skipped-all error, got %q", stderr.String())
 	}
 }
 
@@ -669,6 +776,46 @@ func TestRunSkillFailsWhenNoSupportedHomesExist(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "no supported skill homes found") {
 		t.Fatalf("expected no-supported-homes error, got %q", stderr.String())
+	}
+}
+
+func TestRunSkillFailsWhenPromptRequiresInteractiveStdin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	skillDir := filepath.Join(home, ".codex", "skills", "using-workboard")
+	mustMkdirAll(t, skillDir)
+	writeFile(t, filepath.Join(skillDir, "SKILL.md"), "keep me\n")
+
+	inputFile, err := os.CreateTemp(t.TempDir(), "skill-input-*.txt")
+	if err != nil {
+		t.Fatalf("create temp input file: %v", err)
+	}
+	defer inputFile.Close()
+	if _, err := inputFile.WriteString("yes\n"); err != nil {
+		t.Fatalf("write temp input file: %v", err)
+	}
+	if _, err := inputFile.Seek(0, 0); err != nil {
+		t.Fatalf("rewind temp input file: %v", err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.RunWithIO([]string{"skill"}, inputFile, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected skill to fail for non-interactive prompt input, got exit code %d", exitCode)
+	}
+
+	contents, err := os.ReadFile(filepath.Join(skillDir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read existing codex skill: %v", err)
+	}
+	if string(contents) != "keep me\n" {
+		t.Fatalf("expected existing codex skill to remain unchanged, got %q", string(contents))
+	}
+	if !strings.Contains(stderr.String(), "interactive stdin is required") {
+		t.Fatalf("expected non-interactive error, got %q", stderr.String())
 	}
 }
 
