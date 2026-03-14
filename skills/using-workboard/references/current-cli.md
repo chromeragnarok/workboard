@@ -48,6 +48,7 @@ This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`,
   - `--actor`, `--kind`, and `--summary` are required.
   - Defaults `--type` to `agent`.
   - `--payload` is repeatable and values are stored as literal strings after the first `=`.
+  - Fails if the target ticket does not exist.
   - Rejects duplicate payload keys without writing any event file.
   - Appends one canonical event file under `tickets/<id>/events/`.
   - Does not mutate ticket markdown, claims, or derived indexes.

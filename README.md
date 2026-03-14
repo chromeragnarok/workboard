@@ -6,7 +6,7 @@ This project should be implemented in **Go** and designed to run on **macOS, Win
 
 ## Current status
 
-Milestone 1 is implemented today with:
+Current CLI surface:
 - `workboard help`
 - `workboard index [path]`
 - `workboard init [path]`
