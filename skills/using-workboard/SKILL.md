@@ -24,12 +24,12 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports only `init`, `new`, and `validate`.
+   - The current CLI in this repository supports `init`, `new`, `edit`, and `validate`.
    - Do not claim `show`, `claim`, `release`, `event`, `index`, `doctor`, or `reconcile` exist unless you verified a newer build.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage and defaults.
 
 4. Choose the safest execution path.
-   - Use the CLI for `init`, `new`, and `validate`.
+   - Use the CLI for `init`, `new`, `edit`, and `validate`.
    - Read or edit canonical ticket files directly for ticket content, plans, specs, results, claims, or events that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
@@ -59,7 +59,7 @@ Expect:
 
 ### Create a ticket
 
-Run `workboard new [path] "<title>" [--priority <priority>]`.
+Run `workboard new [path] "<title>" [--priority <priority>] [--depends-on <ticket-id>]...`.
 
 Expect:
 - the next `T-####` ticket directory
@@ -71,6 +71,20 @@ Current defaults:
 - priority `P2`
 - status `backlog`
 - requester `human-requester`
+
+Dependency rules:
+- every `--depends-on` target must already exist
+- duplicate dependency IDs are normalized away
+- dependency cycles are rejected
+
+### Edit ticket dependencies
+
+Run `workboard edit [path] <ticket-id> --depends-on <ticket-id>...`.
+
+Expect:
+- the ticket's `dependencies` list is replaced with the provided values
+- `updated_at` is refreshed
+- the command fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle
 
 ### Update ticket documents manually
 
