@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromeragnarok/workboard/internal/app"
 	"github.com/chromeragnarok/workboard/internal/model"
@@ -630,6 +632,273 @@ func TestRunSkillFailsWhenNoSupportedHomesExist(t *testing.T) {
 	}
 }
 
+func TestClaimCreatesClaimAndEventWithDefaultTTL(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected claim to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(root, "tickets", "T-0001", "claims", "codex-main.yaml"))
+	if claim.ActorType != "agent" {
+		t.Fatalf("expected default actor type agent, got %q", claim.ActorType)
+	}
+	if got, want := strings.Join(claim.Intent, ","), "implement"; got != want {
+		t.Fatalf("expected default intent %q, got %q", want, got)
+	}
+	acquiredAt, err := parser.ParseUTCTimestamp(claim.AcquiredAt)
+	if err != nil {
+		t.Fatalf("expected acquired_at to be UTC RFC3339: %v", err)
+	}
+	expiresAt, err := parser.ParseUTCTimestamp(claim.ExpiresAt)
+	if err != nil {
+		t.Fatalf("expected expires_at to be UTC RFC3339: %v", err)
+	}
+	if expiresAt.Sub(acquiredAt) != 45*time.Minute {
+		t.Fatalf("expected default ttl of 45 minutes, got %s", expiresAt.Sub(acquiredAt))
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one event file, got %d", len(eventPaths))
+	}
+	event := mustParseEvent(t, eventPaths[0])
+	if event.Kind != "claim-acquired" {
+		t.Fatalf("expected claim-acquired event, got %q", event.Kind)
+	}
+	if event.Actor.ID != "codex-main" {
+		t.Fatalf("expected event actor codex-main, got %q", event.Actor.ID)
+	}
+}
+
+func TestClaimHonorsTTLOverrideAndRepeatedIntentFlags(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"claim", root, "T-0001",
+		"--actor", "human-sid",
+		"--type", "human",
+		"--ttl-minutes", "30",
+		"--intent", "implement",
+		"--intent", "review",
+	}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected claim to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(root, "tickets", "T-0001", "claims", "human-sid.yaml"))
+	if claim.ActorType != "human" {
+		t.Fatalf("expected actor type human, got %q", claim.ActorType)
+	}
+	if got, want := strings.Join(claim.Intent, ","), "implement,review"; got != want {
+		t.Fatalf("expected intents %q, got %q", want, got)
+	}
+	acquiredAt, _ := parser.ParseUTCTimestamp(claim.AcquiredAt)
+	expiresAt, _ := parser.ParseUTCTimestamp(claim.ExpiresAt)
+	if expiresAt.Sub(acquiredAt) != 30*time.Minute {
+		t.Fatalf("expected ttl of 30 minutes, got %s", expiresAt.Sub(acquiredAt))
+	}
+}
+
+func TestClaimRecordsContestedClaimAndReturnsNonWinning(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "alpha.yaml"), "claim_01HR1111111111111111111111", "T-0001", "alpha", "agent", "2026-03-13T18:00:00Z", "2099-03-13T19:00:00Z", []string{"implement"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", root, "T-0001", "--actor", "zeta"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected contested claim to return exit code 1, got %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "alpha") {
+		t.Fatalf("expected conflict output to mention winning actor alpha, got %q", stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(ticketDir, "claims", "zeta.yaml"))
+	if claim.Status != "active" {
+		t.Fatalf("expected losing claim to remain active, got %q", claim.Status)
+	}
+	eventPaths := mustListYAMLFiles(t, filepath.Join(ticketDir, "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one event file for the losing claim, got %d", len(eventPaths))
+	}
+}
+
+func TestClaimIgnoresExpiredImplementationClaims(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "alpha.yaml"), "claim_01HR1111111111111111111111", "T-0001", "alpha", "agent", "2026-03-12T18:00:00Z", "2026-03-12T18:30:00Z", []string{"implement"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected claim to ignore expired claims, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+}
+
+func TestClaimUsesLexicalTieBreakForEqualExistingClaims(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	acquiredAt := "2026-03-13T18:00:00Z"
+	expiresAt := "2099-03-13T19:00:00Z"
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "alpha.yaml"), "claim_01HR1111111111111111111111", "T-0001", "alpha", "agent", acquiredAt, expiresAt, []string{"implement"}, "active")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "zeta.yaml"), "claim_01HR2222222222222222222222", "T-0001", "zeta", "agent", acquiredAt, expiresAt, []string{"implement"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", root, "T-0001", "--actor", "omega"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected contested claim to return exit code 1, got %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "alpha") {
+		t.Fatalf("expected tie-break output to mention alpha, got %q", stderr.String())
+	}
+}
+
+func TestClaimAllowsImplementationClaimAlongsideNonImplementClaim(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "reviewer.yaml"), "claim_01HR3333333333333333333333", "T-0001", "reviewer", "agent", "2026-03-13T18:00:00Z", "2099-03-13T19:00:00Z", []string{"review"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected non-implement claim not to block implementation claim, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+}
+
+func TestReleaseMarksClaimReleasedAndAppendsEvent(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"), "claim_01HR1111111111111111111111", "T-0001", "codex-main", "agent", "2026-03-13T18:00:00Z", "2099-03-13T19:00:00Z", []string{"implement"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"release", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected release to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(ticketDir, "claims", "codex-main.yaml"))
+	if claim.Status != "released" {
+		t.Fatalf("expected claim status released, got %q", claim.Status)
+	}
+	eventPaths := mustListYAMLFiles(t, filepath.Join(ticketDir, "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one release event file, got %d", len(eventPaths))
+	}
+	event := mustParseEvent(t, eventPaths[0])
+	if event.Kind != "claim-released" {
+		t.Fatalf("expected claim-released event, got %q", event.Kind)
+	}
+}
+
+func TestReleaseRejectsMissingActiveClaim(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"release", root, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected release without active claim to fail, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "no active claim") {
+		t.Fatalf("expected missing active claim error, got %q", stderr.String())
+	}
+}
+
+func TestClaimUsesWorkboardRedirect(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	if code := app.Run([]string{"init", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", boardRoot, "Redirected ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", projectRoot, "T-0001", "--actor", "codex-main"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected redirected claim to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if _, err := os.Stat(filepath.Join(boardRoot, "tickets", "T-0001", "claims", "codex-main.yaml")); err != nil {
+		t.Fatalf("expected redirected claim file to exist: %v", err)
+	}
+}
+
 func TestValidateUsesWorkboardRedirect(t *testing.T) {
 	tempRoot := t.TempDir()
 	projectRoot := filepath.Join(tempRoot, "project")
@@ -1040,4 +1309,76 @@ func mustParseTicket(t *testing.T, path string) model.TicketDocument {
 	}
 
 	return ticket
+}
+
+func mustParseClaim(t *testing.T, path string) model.Claim {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	var claim model.Claim
+	if err := parser.UnmarshalYAMLStrict(data, &claim); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+
+	return claim
+}
+
+func mustParseEvent(t *testing.T, path string) model.Event {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+
+	var event model.Event
+	if err := parser.UnmarshalYAMLStrict(data, &event); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+
+	return event
+}
+
+func mustListYAMLFiles(t *testing.T, dir string) []string {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read %s: %v", dir, err)
+	}
+
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".yaml") {
+			continue
+		}
+		paths = append(paths, filepath.Join(dir, entry.Name()))
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func writeClaimFixture(t *testing.T, path string, claimID string, ticketID string, actorID string, actorType string, acquiredAt string, expiresAt string, intents []string, status string) {
+	t.Helper()
+
+	lines := []string{
+		"version: 1",
+		"claim_id: " + claimID,
+		"ticket_id: " + ticketID,
+		"actor_id: " + actorID,
+		"actor_type: " + actorType,
+		"acquired_at: " + acquiredAt,
+		"expires_at: " + expiresAt,
+		"intent:",
+	}
+	for _, intent := range intents {
+		lines = append(lines, "  - "+intent)
+	}
+	lines = append(lines, "status: "+status, "")
+
+	writeFile(t, path, strings.Join(lines, "\n"))
 }
