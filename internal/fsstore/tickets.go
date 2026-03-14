@@ -57,3 +57,33 @@ func CreateTicket(root string, ticketID string, files map[string][]byte) (string
 
 	return ticketDir, nil
 }
+
+func TicketMarkdownPath(root string, ticketID string) string {
+	return filepath.Join(root, "tickets", ticketID, "ticket.md")
+}
+
+func TicketExists(root string, ticketID string) (bool, error) {
+	_, err := os.Stat(TicketMarkdownPath(root, ticketID))
+	if err == nil {
+		return true, nil
+	}
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return false, fmt.Errorf("stat ticket %s: %w", ticketID, err)
+}
+
+func ReadTicketMarkdown(root string, ticketID string) ([]byte, error) {
+	data, err := os.ReadFile(TicketMarkdownPath(root, ticketID))
+	if err != nil {
+		return nil, fmt.Errorf("read ticket %s: %w", ticketID, err)
+	}
+	return data, nil
+}
+
+func WriteTicketMarkdown(root string, ticketID string, data []byte) error {
+	if err := writeFileAtomically(TicketMarkdownPath(root, ticketID), data, 0o644); err != nil {
+		return fmt.Errorf("write ticket %s: %w", ticketID, err)
+	}
+	return nil
+}

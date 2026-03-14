@@ -32,8 +32,14 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		return 0
+	case cli.CommandEdit:
+		if err := runEdit(command.Path, command.TicketID, command.Dependencies, stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case cli.CommandNew:
-		if err := runNew(command.Path, command.Title, command.Priority, stdout, stderr); err != nil {
+		if err := runNew(command.Path, command.Title, command.Priority, command.Dependencies, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -104,7 +110,7 @@ func runValidate(root string, stdout io.Writer, stderr io.Writer) error {
 	return fmt.Errorf("validation failed")
 }
 
-func runNew(root string, title string, priority string, stdout io.Writer, stderr io.Writer) error {
+func runNew(root string, title string, priority string, dependencies []string, stdout io.Writer, stderr io.Writer) error {
 	absRoot, err := resolveBoardRoot(root)
 	if err != nil {
 		return err
@@ -122,24 +128,83 @@ func runNew(root string, title string, priority string, stdout io.Writer, stderr
 		return fmt.Errorf("unknown priority %q", priority)
 	}
 
+	tickets, err := loadTicketFrontmatters(absRoot)
+	if err != nil {
+		return err
+	}
+
 	ticketID, err := fsstore.NextTicketID(absRoot)
 	if err != nil {
 		return err
 	}
 
+	dependencies = model.NormalizeDependencies(dependencies)
+	if err := validateDependencies(ticketID, dependencies, tickets); err != nil {
+		return err
+	}
+
+	graph := dependencyGraph(tickets)
+	graph[ticketID] = dependencies
+	if err := validateDependencyGraph(graph); err != nil {
+		return err
+	}
+
 	timestamp := time.Now().UTC().Format(time.RFC3339)
 	ticketDir, err := fsstore.CreateTicket(absRoot, ticketID, workboardtemplates.TicketFiles(workboardtemplates.TicketScaffoldData{
-		TicketID:  ticketID,
-		Title:     title,
-		Priority:  priority,
-		Requester: "human-requester",
-		Timestamp: timestamp,
+		TicketID:     ticketID,
+		Title:        title,
+		Priority:     priority,
+		Requester:    "human-requester",
+		Timestamp:    timestamp,
+		Dependencies: dependencies,
 	}))
 	if err != nil {
 		return err
 	}
 
 	fmt.Fprintf(stdout, "created ticket %s at %s\n", ticketID, ticketDir)
+	return nil
+}
+
+func runEdit(root string, ticketID string, dependencies []string, stdout io.Writer, stderr io.Writer) error {
+	absRoot, err := resolveBoardRoot(root)
+	if err != nil {
+		return err
+	}
+
+	tickets, err := loadTicketFrontmatters(absRoot)
+	if err != nil {
+		return err
+	}
+
+	frontmatter, exists := tickets[ticketID]
+	if !exists {
+		return fmt.Errorf("ticket %q does not exist", ticketID)
+	}
+
+	dependencies = model.NormalizeDependencies(dependencies)
+	if err := validateDependencies(ticketID, dependencies, tickets); err != nil {
+		return err
+	}
+
+	graph := dependencyGraph(tickets)
+	graph[ticketID] = dependencies
+	if err := validateDependencyGraph(graph); err != nil {
+		return err
+	}
+
+	body, err := loadTicketBody(absRoot, ticketID)
+	if err != nil {
+		return err
+	}
+
+	frontmatter.Dependencies = dependencies
+	frontmatter.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if err := fsstore.WriteTicketMarkdown(absRoot, ticketID, workboardtemplates.RenderTicketMarkdown(frontmatter, body)); err != nil {
+		return err
+	}
+
+	fmt.Fprintf(stdout, "updated ticket %s at %s\n", ticketID, fsstore.TicketMarkdownPath(absRoot, ticketID))
 	return nil
 }
 
@@ -193,4 +258,70 @@ func resolveBoardRoot(root string) (string, error) {
 		return filepath.Clean(target), nil
 	}
 	return filepath.Clean(filepath.Join(absRoot, target)), nil
+}
+
+func loadTicketFrontmatters(root string) (map[string]model.TicketFrontmatter, error) {
+	ticketDirs, err := fsstore.ListTicketDirs(root)
+	if err != nil {
+		return nil, err
+	}
+
+	tickets := make(map[string]model.TicketFrontmatter, len(ticketDirs))
+	for _, ticketDir := range ticketDirs {
+		data, err := os.ReadFile(filepath.Join(root, ticketDir, "ticket.md"))
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", filepath.Join(ticketDir, "ticket.md"), err)
+		}
+
+		ticket, err := parser.ParseTicket(data)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", filepath.Join(ticketDir, "ticket.md"), err)
+		}
+
+		if _, exists := tickets[ticket.Frontmatter.ID]; exists {
+			return nil, fmt.Errorf("duplicate ticket id %q", ticket.Frontmatter.ID)
+		}
+		tickets[ticket.Frontmatter.ID] = ticket.Frontmatter
+	}
+
+	return tickets, nil
+}
+
+func loadTicketBody(root string, ticketID string) (string, error) {
+	data, err := fsstore.ReadTicketMarkdown(root, ticketID)
+	if err != nil {
+		return "", err
+	}
+
+	_, body, err := parser.SplitFrontmatter(data)
+	if err != nil {
+		return "", fmt.Errorf("parse ticket %s frontmatter: %w", ticketID, err)
+	}
+	return body, nil
+}
+
+func validateDependencies(ticketID string, dependencies []string, tickets map[string]model.TicketFrontmatter) error {
+	for _, dependency := range dependencies {
+		if _, exists := tickets[dependency]; !exists {
+			return fmt.Errorf("dependency ticket %q does not exist", dependency)
+		}
+	}
+
+	return nil
+}
+
+func dependencyGraph(tickets map[string]model.TicketFrontmatter) map[string][]string {
+	graph := make(map[string][]string, len(tickets))
+	for ticketID, ticket := range tickets {
+		graph[ticketID] = model.NormalizeDependencies(ticket.Dependencies)
+	}
+	return graph
+}
+
+func validateDependencyGraph(graph map[string][]string) error {
+	cyclicTickets := model.TicketsInDependencyCycles(graph)
+	if len(cyclicTickets) > 0 {
+		return fmt.Errorf("dependency cycle detected involving %s", cyclicTickets[0])
+	}
+	return nil
 }
