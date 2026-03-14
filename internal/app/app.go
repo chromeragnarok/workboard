@@ -19,6 +19,10 @@ import (
 )
 
 func Run(args []string, stdout io.Writer, stderr io.Writer) int {
+	return RunWithIO(args, os.Stdin, stdout, stderr)
+}
+
+func RunWithIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 	command, err := cli.Parse(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -60,7 +64,7 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 		return 0
 	case cli.CommandSkill:
-		if err := runSkill(stdout); err != nil {
+		if err := runSkill(stdin, stdout); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
