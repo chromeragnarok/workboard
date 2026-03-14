@@ -9,6 +9,7 @@ const (
 	CommandInit     = "init"
 	CommandEdit     = "edit"
 	CommandNew      = "new"
+	CommandSkill    = "skill"
 	CommandValidate = "validate"
 )
 
@@ -33,6 +34,8 @@ func Parse(args []string) (Command, error) {
 		return parseEditCommand(args)
 	case CommandNew:
 		return parseNewCommand(args)
+	case CommandSkill:
+		return parseSkillCommand(args)
 	default:
 		return Command{}, usageError()
 	}
@@ -132,8 +135,16 @@ func parseEditCommand(args []string) (Command, error) {
 	return command, nil
 }
 
+func parseSkillCommand(args []string) (Command, error) {
+	if len(args) != 1 {
+		return Command{}, skillUsageError()
+	}
+
+	return Command{Name: CommandSkill}, nil
+}
+
 func usageError() error {
-	return fmt.Errorf("usage: workboard <init|new|edit|validate> ...")
+	return fmt.Errorf("usage: workboard <init|new|edit|skill|validate> ...")
 }
 
 func newUsageError() error {
@@ -142,4 +153,8 @@ func newUsageError() error {
 
 func editUsageError() error {
 	return fmt.Errorf("usage: workboard edit [path] <ticket-id> --depends-on <ticket-id>")
+}
+
+func skillUsageError() error {
+	return fmt.Errorf("usage: workboard skill")
 }

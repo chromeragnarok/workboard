@@ -116,3 +116,20 @@ func TestParseEditRejectsMissingEditFlags(t *testing.T) {
 		t.Fatalf("expected parse to fail when no supported edit flags are provided")
 	}
 }
+
+func TestParseSkillAcceptsNoArguments(t *testing.T) {
+	command, err := Parse([]string{"skill"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != "skill" {
+		t.Fatalf("expected command name %q, got %q", "skill", command.Name)
+	}
+}
+
+func TestParseSkillRejectsExtraArguments(t *testing.T) {
+	if _, err := Parse([]string{"skill", "extra"}); err == nil {
+		t.Fatalf("expected parse to fail when extra args are provided")
+	}
+}
