@@ -1,6 +1,6 @@
 ---
 name: using-workboard
-description: Use when a repository manages work with Workboard, contains a `.workboard` pointer or `project.yaml`, or the user asks Codex to create, inspect, update, or validate Workboard tickets and board files from within a project.
+description: Use when a repository manages work with Workboard, contains a `.workboard` pointer or `project.yaml`, or the user asks Codex to create, edit, validate, or install Workboard board and skill files from within a project.
 ---
 
 # Using Workboard
@@ -24,12 +24,12 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports `init`, `new`, `edit`, and `validate`.
+   - The current CLI in this repository supports `init`, `new`, `edit`, `skill`, and `validate`.
    - Do not claim `show`, `claim`, `release`, `event`, `index`, `doctor`, or `reconcile` exist unless you verified a newer build.
-   - Read [references/current-cli.md](references/current-cli.md) for exact usage and defaults.
+   - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
 4. Choose the safest execution path.
-   - Use the CLI for `init`, `new`, `edit`, and `validate`.
+   - Use the CLI for `init`, `new`, `edit`, `skill`, and `validate`.
    - Read or edit canonical ticket files directly for ticket content, plans, specs, results, claims, or events that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
@@ -37,6 +37,8 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
 
 - Filesystem state is canonical; indexes and queues are derived.
 - Keep `ticket.md` compact and agent-readable.
+- Track ticket dependencies in `ticket.md` frontmatter, not only in prose inside `spec.md` or `plan.md`.
+- Prefer `workboard new ... --depends-on ...` and `workboard edit ... --depends-on ...` for dependency updates when the CLI is available.
 - Prefer new event files over repeated shared-file edits.
 - Never silently "fix" canonical data. Explain the issue and make the repair explicit.
 - Use UTC timestamps in machine-readable fields and filenames.
@@ -74,7 +76,7 @@ Current defaults:
 
 Dependency rules:
 - every `--depends-on` target must already exist
-- duplicate dependency IDs are normalized away
+- duplicate dependency IDs are normalized away and stored in lexical order
 - dependency cycles are rejected
 
 ### Edit ticket dependencies
@@ -86,16 +88,32 @@ Expect:
 - `updated_at` is refreshed
 - the command fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle
 
+### Install the bundled Workboard skill
+
+Run `workboard skill`.
+
+Expect:
+- detection of supported personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`
+- installation of the bundled `using-workboard` files into each missing `<home>/skills/using-workboard` target
+- existing installs to be preserved and reported instead of overwritten
+
+Treat these as expected non-zero outcomes, not surprises:
+- every detected target already has `using-workboard`
+- none of the supported agent homes exist on the current machine
+
 ### Update ticket documents manually
 
 1. Read `ticket.md` first.
-2. Keep `spec`, `plan`, and `result` references relative to the ticket directory.
-3. Keep each linked markdown file's `ticket_id` aligned with the ticket.
-4. Update `updated_at` when you materially change ticket state or summary content.
-5. Prefer a new event file when you need an audit trail for shared activity.
+2. Keep `dependencies` accurate in `ticket.md` frontmatter instead of tracking blockers only in narrative text.
+3. If you edit `dependencies` manually, keep them unique, lexically sorted, and limited to existing ticket IDs.
+4. Keep `spec`, `plan`, and `result` references relative to the ticket directory.
+5. Keep each linked markdown file's `ticket_id` aligned with the ticket.
+6. Update `updated_at` when you materially change ticket state or summary content.
+7. Prefer a new event file when you need an audit trail for shared activity.
 
 ### Validate before handoff
 
 Run `workboard validate [path]`.
 
 Treat validation failures as protocol issues that need explanation or repair, not as cosmetic lint.
+Expect validation to catch missing dependency tickets and dependency cycles in addition to markdown and YAML problems.
