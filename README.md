@@ -8,11 +8,13 @@ This project should be implemented in **Go** and designed to run on **macOS, Win
 
 Milestone 1 is implemented today with:
 - `workboard help`
+- `workboard index [path]`
 - `workboard init [path]`
 - `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
 - `workboard edit [path] <ticket-id> --depends-on T-0001...`
 - `workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes 45] [--intent implement]...`
 - `workboard release [path] <ticket-id> --actor <actor-id>`
+- `workboard show [path] <ticket-id>`
 - `workboard skill`
 - `workboard validate [path]`
 
@@ -25,6 +27,8 @@ workboard help
 workboard skill
 workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
+workboard index ./example-board
+workboard show ./example-board T-0001
 workboard claim ./example-board T-0001 --actor codex-main
 workboard release ./example-board T-0001 --actor codex-main
 workboard edit ./example-board T-0001 --depends-on T-0003
@@ -45,7 +49,7 @@ or:
 /absolute/path/to/shared/workboard
 ```
 
-When `.workboard` is present, `workboard init`, `workboard new`, `workboard edit`, `workboard claim`, `workboard release`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
+When `.workboard` is present, `workboard index`, `workboard init`, `workboard new`, `workboard edit`, `workboard claim`, `workboard release`, `workboard show`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
 
 On macOS you can choose either install path:
 
@@ -66,6 +70,16 @@ Installs to `/usr/local/bin/workboard`.
 `workboard help` prints the current top-level command list so you can discover the supported CLI surface without triggering a usage error first.
 
 `workboard skill` installs the bundled `using-workboard` skill into any detected personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`. It skips targets where the skill is already installed, reports each detected target, and returns a non-zero exit code if every detected target already has the skill or if none of those supported homes exist.
+
+`workboard index` rebuilds shell-friendly derived views from canonical ticket, claim, and event files. It writes:
+- `indexes/tickets_by_status.json`
+- `indexes/open_claims.json`
+- `indexes/agent_picklist.json`
+- `queues/ready.txt`
+- `queues/blocked.txt`
+- `queues/in_progress.txt`
+
+`workboard show` renders a compact single-ticket summary from canonical files. It surfaces dependency state, readiness, winning vs contested claims, linked ticket documents, and recent events without requiring existing index files.
 
 `init` creates:
 - `project.yaml`
@@ -101,6 +115,19 @@ Installs to `/usr/local/bin/workboard`.
 - appending a `claim-released` event under `tickets/<id>/events/`
 - returning a non-zero exit code when the actor has no active claim on the ticket
 
+`index` currently supports:
+- reading canonical ticket, claim, and event files only
+- rebuilding `tickets_by_status.json`, `open_claims.json`, and `agent_picklist.json`
+- rebuilding `ready.txt`, `blocked.txt`, and `in_progress.txt`
+- treating expired claims as inactive for discovery views without mutating canonical claim files
+
+`show` currently supports:
+- rendering one ticket's status, priority, readiness, and summary
+- showing dependency status and blocked reasons
+- surfacing active claims, the winning implementation claim, and contested claim state
+- listing linked `ticket.md`, `spec.md`, `plan.md`, and `result.md` paths
+- showing recent events from canonical event files
+
 `validate` checks:
 - YAML and frontmatter parseability for canonical files
 - duplicate agent and ticket IDs
@@ -124,6 +151,12 @@ Example output after `claim`:
 
 ```text
 claimed ticket T-0001 for codex-main
+```
+
+Example output after `index`:
+
+```text
+rebuilt discovery indexes at /absolute/path/to/example-board
 ```
 
 ## Product intent
