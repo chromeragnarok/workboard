@@ -44,6 +44,9 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		return 0
+	case cli.CommandHelp:
+		fmt.Fprintln(stdout, cli.HelpText())
+		return 0
 	case cli.CommandNew:
 		if err := runNew(command.Path, command.Title, command.Priority, command.Dependencies, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)

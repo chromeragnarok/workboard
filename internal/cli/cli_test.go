@@ -134,6 +134,23 @@ func TestParseSkillRejectsExtraArguments(t *testing.T) {
 	}
 }
 
+func TestParseHelpAcceptsNoArguments(t *testing.T) {
+	command, err := Parse([]string{"help"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != CommandHelp {
+		t.Fatalf("expected command name %q, got %q", CommandHelp, command.Name)
+	}
+}
+
+func TestParseHelpRejectsExtraArguments(t *testing.T) {
+	if _, err := Parse([]string{"help", "extra"}); err == nil {
+		t.Fatalf("expected parse to fail when extra args are provided")
+	}
+}
+
 func TestParseClaimDefaultsPathTypeTTLAndIntent(t *testing.T) {
 	command, err := Parse([]string{"claim", "T-0001", "--actor", "codex-main"})
 	if err != nil {
