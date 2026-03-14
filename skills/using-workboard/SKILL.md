@@ -1,0 +1,87 @@
+---
+name: using-workboard
+description: Use when a repository manages work with Workboard, contains a `.workboard` pointer or `project.yaml`, or the user asks Codex to create, inspect, update, or validate Workboard tickets and board files from within a project.
+---
+
+# Using Workboard
+
+## Overview
+
+Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI for supported operations, but keep canonical file edits explicit, minimal, and recoverable when the current binary does not yet implement a workflow.
+
+## Workflow
+
+1. Locate the board.
+   - If the user provides a board path, use it.
+   - Otherwise check the current project root for `.workboard`.
+   - If `.workboard` exists, run Workboard commands from that project root and let the CLI resolve the redirect.
+   - If `.workboard` is absent, look for `project.yaml` and `tickets/` and treat that directory as the board root.
+   - If neither is present, ask whether to initialize a board with `workboard init [path]`.
+
+2. Check how Workboard is available.
+   - Prefer an installed `workboard` binary.
+   - Only use `go run ./cmd/workboard ...` when you are inside the Workboard source repository itself.
+   - If no CLI is available, operate on canonical files directly and call that out to the user.
+
+3. Verify the command exists before promising it.
+   - The current CLI in this repository supports only `init`, `new`, and `validate`.
+   - Do not claim `show`, `claim`, `release`, `event`, `index`, `doctor`, or `reconcile` exist unless you verified a newer build.
+   - Read [references/current-cli.md](references/current-cli.md) for exact usage and defaults.
+
+4. Choose the safest execution path.
+   - Use the CLI for `init`, `new`, and `validate`.
+   - Read or edit canonical ticket files directly for ticket content, plans, specs, results, claims, or events that are not yet covered by the CLI.
+   - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
+
+## Rules
+
+- Filesystem state is canonical; indexes and queues are derived.
+- Keep `ticket.md` compact and agent-readable.
+- Prefer new event files over repeated shared-file edits.
+- Never silently "fix" canonical data. Explain the issue and make the repair explicit.
+- Use UTC timestamps in machine-readable fields and filenames.
+- Keep paths relative inside a ticket when pointing to `spec.md`, `plan.md`, and `result.md`.
+- Run `workboard validate [path]` after canonical edits when the CLI is available.
+
+## Common Tasks
+
+### Initialize a board
+
+Run `workboard init [path]`.
+
+Expect:
+- `project.yaml`
+- `agents/`
+- `tickets/`
+- `indexes/`
+- `queues/`
+- `templates/`
+
+### Create a ticket
+
+Run `workboard new [path] "<title>" [--priority <priority>]`.
+
+Expect:
+- the next `T-####` ticket directory
+- `ticket.md`, `spec.md`, `plan.md`, `result.md`
+- empty `claims/` and `events/` directories
+
+Current defaults:
+- path `.`
+- priority `P2`
+- status `backlog`
+- requester `human-requester`
+
+### Update ticket documents manually
+
+1. Read `ticket.md` first.
+2. Keep `spec`, `plan`, and `result` references relative to the ticket directory.
+3. Keep each linked markdown file's `ticket_id` aligned with the ticket.
+4. Update `updated_at` when you materially change ticket state or summary content.
+5. Prefer a new event file when you need an audit trail for shared activity.
+
+### Validate before handoff
+
+Run `workboard validate [path]`.
+
+Treat validation failures as protocol issues that need explanation or repair, not as cosmetic lint.
