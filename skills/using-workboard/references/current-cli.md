@@ -1,6 +1,6 @@
 # Current CLI
 
-This repository's current CLI surface is `init`, `new`, `edit`, and `validate`. Verify a newer binary before using other verbs.
+This repository's current CLI surface is `init`, `new`, `edit`, `skill`, and `validate`. Verify a newer binary before using other verbs.
 
 ## Commands
 
@@ -21,10 +21,23 @@ This repository's current CLI surface is `init`, `new`, `edit`, and `validate`. 
   - Replaces the ticket's `dependencies` list with the provided values.
   - Refreshes `updated_at`.
   - Fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle.
+- `workboard skill`
+  - Takes no positional arguments.
+  - Detects supported personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`.
+  - Installs the bundled `using-workboard` skill into each missing `<home>/skills/using-workboard` target.
+  - Leaves existing installs untouched and reports them.
+  - Fails when every detected target already has the skill or when none of the supported homes exist.
 - `workboard validate [path]`
   - Default path is `.`.
   - Validates canonical files without mutating them.
   - Prints `validation ok` on success.
+
+## Dependency Tracking
+
+- Dependencies are tracked in `ticket.md` frontmatter, not just in linked prose docs.
+- `workboard new` and `workboard edit` normalize duplicate dependency IDs into lexical order.
+- Dependency targets must already exist.
+- `workboard new`, `workboard edit`, and `workboard validate` reject dependency cycles.
 
 ## Path Resolution
 
