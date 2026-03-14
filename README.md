@@ -10,6 +10,7 @@ Milestone 1 is implemented today with:
 - `workboard init [path]`
 - `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
 - `workboard edit [path] <ticket-id> --depends-on T-0001...`
+- `workboard skill`
 - `workboard validate [path]`
 
 Quick start:
@@ -17,6 +18,7 @@ Quick start:
 ```bash
 make build
 make install-home
+workboard skill
 workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
 workboard edit ./example-board T-0001 --depends-on T-0003
@@ -55,6 +57,8 @@ Installs to `/usr/local/bin/workboard`.
 
 `make install` is intentionally non-defaulting and will ask you to choose one of the explicit install targets. If you use `install-home`, make sure `~/bin` is on your `PATH`.
 
+`workboard skill` installs the bundled `using-workboard` skill into any detected personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`. It skips targets where the skill is already installed, reports each detected target, and returns a non-zero exit code if every detected target already has the skill or if none of those supported homes exist.
+
 `init` creates:
 - `project.yaml`
 - `agents/`
@@ -74,6 +78,7 @@ Installs to `/usr/local/bin/workboard`.
 - replacing a ticket's `dependencies` list with repeatable `--depends-on` flags
 - updating `updated_at` when the dependency list changes
 - failing if the target ticket or any dependency ticket does not exist
+- rejecting dependency cycles before writing canonical files
 
 `validate` checks:
 - YAML and frontmatter parseability for canonical files
