@@ -424,7 +424,7 @@ func TestHelpPrintsAvailableCommands(t *testing.T) {
 		t.Fatalf("expected help not to write stderr, got %q", stderr.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
+	for _, command := range []string{"claim", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stdout.String(), command) {
 			t.Fatalf("expected help output to list %q, got %q", command, stdout.String())
 		}
@@ -458,7 +458,7 @@ func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 		t.Fatalf("expected missing command usage not to write stdout, got %q", stdout.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
+	for _, command := range []string{"claim", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stderr.String(), command) {
 			t.Fatalf("expected usage output to list %q, got %q", command, stderr.String())
 		}
@@ -1245,6 +1245,38 @@ func TestRunEventRejectsDuplicatePayloadKeysWithoutWrites(t *testing.T) {
 	}, &stdout, &stderr)
 	if exitCode != 1 {
 		t.Fatalf("expected duplicate payload keys to fail with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 0 {
+		t.Fatalf("expected no event files to be written, got %d", len(eventPaths))
+	}
+}
+
+func TestRunEventRejectsWhitespaceNormalizedDuplicatePayloadKeysWithoutWrites(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Evented ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"event", root, "T-0001",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Duplicate payload key normalization test",
+		"--payload", "owner =alice",
+		"--payload", "owner=bob",
+	}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected normalized duplicate payload keys to fail with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), `duplicate payload key "owner"`) {
+		t.Fatalf("expected duplicate payload key error, got %q", stderr.String())
 	}
 
 	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))

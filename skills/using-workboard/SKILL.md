@@ -24,13 +24,13 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports `help`, `index`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `show`, `skill`, and `validate`.
-   - Do not claim `event`, `doctor`, or `reconcile` exist unless you verified a newer build.
+   - The current CLI in this repository supports `help`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - Do not claim `doctor` or `reconcile` exist unless you verified a newer build.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
 4. Choose the safest execution path.
-   - Use the CLI for `help`, `index`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `show`, `skill`, and `validate`.
-   - Read or edit canonical ticket files directly for ticket content, plans, specs, results, events, or workflows that are not yet covered by the CLI.
+   - Use the CLI for `help`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - Read or edit canonical ticket files directly for ticket content, plans, specs, results, or workflows that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
 ## Rules
@@ -111,6 +111,18 @@ Current defaults:
 - actor type `agent`
 - ttl minutes from `project.yaml`
 - intent `implement` when none are provided
+
+### Append a ticket event
+
+Run `workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`.
+
+Expect:
+- one new canonical event file to be appended under `tickets/<id>/events/`
+- required `--actor`, `--kind`, and `--summary`
+- optional `--type`, defaulting to `agent`
+- repeatable `--payload` entries stored as literal string values
+- duplicate payload keys to fail without writing an event
+- the command to fail if the ticket does not exist
 
 ### Release a ticket claim
 

@@ -1,6 +1,9 @@
 package cli
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseNewDefaultsPathToCurrentDirectory(t *testing.T) {
 	command, err := Parse([]string{"new", "Add passwordless email login"})
@@ -210,6 +213,32 @@ func TestParseHelpAcceptsNoArguments(t *testing.T) {
 func TestParseHelpRejectsExtraArguments(t *testing.T) {
 	if _, err := Parse([]string{"help", "extra"}); err == nil {
 		t.Fatalf("expected parse to fail when extra args are provided")
+	}
+}
+
+func TestHelpTextListsEventCommand(t *testing.T) {
+	help := HelpText()
+	if !strings.Contains(help, "<claim|edit|event|help|index|init|new|renew|release|show|skill|validate>") {
+		t.Fatalf("expected help usage to include event command, got %q", help)
+	}
+	if !strings.Contains(help, "  event     append an event to a ticket") {
+		t.Fatalf("expected help command list to include event description, got %q", help)
+	}
+}
+
+func TestParseEventReturnsEventUsageForInvalidPayload(t *testing.T) {
+	_, err := Parse([]string{
+		"event", "T-0006",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Investigated parser behavior",
+		"--payload", "outcome",
+	})
+	if err == nil {
+		t.Fatalf("expected parse to fail when payload is invalid")
+	}
+	if !strings.Contains(err.Error(), "usage: workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...") {
+		t.Fatalf("expected event usage output, got %q", err.Error())
 	}
 }
 
