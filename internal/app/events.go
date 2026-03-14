@@ -61,8 +61,9 @@ func runEvent(root string, ticketID string, actorID string, actorType string, ki
 func parseEventPayloadEntries(entries []string) (map[string]any, error) {
 	payload := make(map[string]any, len(entries))
 	for _, entry := range entries {
-		key, value, ok := strings.Cut(entry, "=")
-		if !ok || strings.TrimSpace(key) == "" {
+		rawKey, value, ok := strings.Cut(entry, "=")
+		key := strings.TrimSpace(rawKey)
+		if !ok || key == "" {
 			return nil, fmt.Errorf("invalid payload entry %q", entry)
 		}
 		if _, exists := payload[key]; exists {
