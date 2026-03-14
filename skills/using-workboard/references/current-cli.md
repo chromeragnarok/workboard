@@ -1,6 +1,6 @@
 # Current CLI
 
-This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `show`, `skill`, and `validate`. Verify a newer binary before using other verbs.
+This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`. Verify a newer binary before using other verbs.
 
 ## Commands
 
@@ -43,6 +43,15 @@ This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`,
   - Defaults `--ttl-minutes` from `project.yaml`.
   - Defaults `--intent` to `implement` when none are provided.
   - Writes or replaces the actor claim file and appends a `claim-acquired` event.
+- `workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`
+  - Default path is `.`.
+  - `--actor`, `--kind`, and `--summary` are required.
+  - Defaults `--type` to `agent`.
+  - `--payload` is repeatable and values are stored as literal strings after the first `=`.
+  - Rejects duplicate payload keys without writing any event file.
+  - Appends one canonical event file under `tickets/<id>/events/`.
+  - Does not mutate ticket markdown, claims, or derived indexes.
+  - Prints `recorded event on <ticket-id> for <actor-id>` on success.
 - `workboard renew [path] <ticket-id> --actor <actor-id> [--ttl-minutes <minutes>]`
   - Default path is `.`.
   - `--actor` is required.
@@ -111,6 +120,5 @@ This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`,
 
 ## Not Implemented Here Today
 
-- `event`
 - `doctor`
 - `reconcile`
