@@ -2,13 +2,16 @@ package cli
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
 const (
+	CommandClaim    = "claim"
 	CommandInit     = "init"
 	CommandEdit     = "edit"
 	CommandNew      = "new"
+	CommandRelease  = "release"
 	CommandSkill    = "skill"
 	CommandValidate = "validate"
 )
@@ -20,6 +23,10 @@ type Command struct {
 	TicketID     string
 	Priority     string
 	Dependencies []string
+	ActorID      string
+	ActorType    string
+	TTLMinutes   int
+	Intents      []string
 }
 
 func Parse(args []string) (Command, error) {
@@ -30,10 +37,14 @@ func Parse(args []string) (Command, error) {
 	switch args[0] {
 	case CommandInit, CommandValidate:
 		return parsePathCommand(args)
+	case CommandClaim:
+		return parseClaimCommand(args)
 	case CommandEdit:
 		return parseEditCommand(args)
 	case CommandNew:
 		return parseNewCommand(args)
+	case CommandRelease:
+		return parseReleaseCommand(args)
 	case CommandSkill:
 		return parseSkillCommand(args)
 	default:
@@ -135,6 +146,104 @@ func parseEditCommand(args []string) (Command, error) {
 	return command, nil
 }
 
+func parseClaimCommand(args []string) (Command, error) {
+	command := Command{Name: CommandClaim, Path: "."}
+	positionals := make([]string, 0, 2)
+
+	for idx := 1; idx < len(args); idx++ {
+		arg := args[idx]
+		switch arg {
+		case "--actor":
+			if idx+1 >= len(args) {
+				return Command{}, claimUsageError()
+			}
+			command.ActorID = args[idx+1]
+			idx++
+		case "--type":
+			if idx+1 >= len(args) {
+				return Command{}, claimUsageError()
+			}
+			command.ActorType = args[idx+1]
+			idx++
+		case "--ttl-minutes":
+			if idx+1 >= len(args) {
+				return Command{}, claimUsageError()
+			}
+			value, err := strconv.Atoi(args[idx+1])
+			if err != nil || value <= 0 {
+				return Command{}, claimUsageError()
+			}
+			command.TTLMinutes = value
+			idx++
+		case "--intent":
+			if idx+1 >= len(args) {
+				return Command{}, claimUsageError()
+			}
+			command.Intents = append(command.Intents, args[idx+1])
+			idx++
+		default:
+			if strings.HasPrefix(arg, "--") {
+				return Command{}, claimUsageError()
+			}
+			positionals = append(positionals, arg)
+		}
+	}
+
+	switch len(positionals) {
+	case 1:
+		command.TicketID = positionals[0]
+	case 2:
+		command.Path = positionals[0]
+		command.TicketID = positionals[1]
+	default:
+		return Command{}, claimUsageError()
+	}
+
+	if strings.TrimSpace(command.TicketID) == "" || strings.TrimSpace(command.ActorID) == "" {
+		return Command{}, claimUsageError()
+	}
+
+	return command, nil
+}
+
+func parseReleaseCommand(args []string) (Command, error) {
+	command := Command{Name: CommandRelease, Path: "."}
+	positionals := make([]string, 0, 2)
+
+	for idx := 1; idx < len(args); idx++ {
+		arg := args[idx]
+		switch arg {
+		case "--actor":
+			if idx+1 >= len(args) {
+				return Command{}, releaseUsageError()
+			}
+			command.ActorID = args[idx+1]
+			idx++
+		default:
+			if strings.HasPrefix(arg, "--") {
+				return Command{}, releaseUsageError()
+			}
+			positionals = append(positionals, arg)
+		}
+	}
+
+	switch len(positionals) {
+	case 1:
+		command.TicketID = positionals[0]
+	case 2:
+		command.Path = positionals[0]
+		command.TicketID = positionals[1]
+	default:
+		return Command{}, releaseUsageError()
+	}
+
+	if strings.TrimSpace(command.TicketID) == "" || strings.TrimSpace(command.ActorID) == "" {
+		return Command{}, releaseUsageError()
+	}
+
+	return command, nil
+}
+
 func parseSkillCommand(args []string) (Command, error) {
 	if len(args) != 1 {
 		return Command{}, skillUsageError()
@@ -144,7 +253,7 @@ func parseSkillCommand(args []string) (Command, error) {
 }
 
 func usageError() error {
-	return fmt.Errorf("usage: workboard <init|new|edit|skill|validate> ...")
+	return fmt.Errorf("usage: workboard <claim|edit|init|new|release|skill|validate> ...")
 }
 
 func newUsageError() error {
@@ -153,6 +262,14 @@ func newUsageError() error {
 
 func editUsageError() error {
 	return fmt.Errorf("usage: workboard edit [path] <ticket-id> --depends-on <ticket-id>")
+}
+
+func claimUsageError() error {
+	return fmt.Errorf("usage: workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]")
+}
+
+func releaseUsageError() error {
+	return fmt.Errorf("usage: workboard release [path] <ticket-id> --actor <actor-id>")
 }
 
 func skillUsageError() error {

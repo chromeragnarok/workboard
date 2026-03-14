@@ -26,6 +26,12 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 
 	switch command.Name {
+	case cli.CommandClaim:
+		if err := runClaim(command.Path, command.TicketID, command.ActorID, command.ActorType, command.TTLMinutes, command.Intents, stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case cli.CommandInit:
 		if err := runInit(command.Path, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -40,6 +46,12 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 0
 	case cli.CommandNew:
 		if err := runNew(command.Path, command.Title, command.Priority, command.Dependencies, stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+	case cli.CommandRelease:
+		if err := runRelease(command.Path, command.TicketID, command.ActorID, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
