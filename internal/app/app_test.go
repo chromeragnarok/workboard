@@ -410,6 +410,46 @@ func TestNewRejectsInvalidUsage(t *testing.T) {
 	}
 }
 
+func TestHelpPrintsAvailableCommands(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"help"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected help to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if stderr.Len() != 0 {
+		t.Fatalf("expected help not to write stderr, got %q", stderr.String())
+	}
+
+	for _, command := range []string{"claim", "edit", "help", "init", "new", "release", "skill", "validate"} {
+		if !strings.Contains(stdout.String(), command) {
+			t.Fatalf("expected help output to list %q, got %q", command, stdout.String())
+		}
+	}
+}
+
+func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run(nil, &stdout, &stderr)
+	if exitCode != 2 {
+		t.Fatalf("expected missing command usage to return exit code 2, got %d", exitCode)
+	}
+
+	if stdout.Len() != 0 {
+		t.Fatalf("expected missing command usage not to write stdout, got %q", stdout.String())
+	}
+
+	for _, command := range []string{"claim", "edit", "help", "init", "new", "release", "skill", "validate"} {
+		if !strings.Contains(stderr.String(), command) {
+			t.Fatalf("expected usage output to list %q, got %q", command, stderr.String())
+		}
+	}
+}
+
 func TestNewRejectsUnknownPriority(t *testing.T) {
 	root := t.TempDir()
 	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {

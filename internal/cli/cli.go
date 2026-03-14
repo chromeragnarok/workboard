@@ -10,6 +10,7 @@ const (
 	CommandClaim    = "claim"
 	CommandInit     = "init"
 	CommandEdit     = "edit"
+	CommandHelp     = "help"
 	CommandNew      = "new"
 	CommandRelease  = "release"
 	CommandSkill    = "skill"
@@ -41,6 +42,8 @@ func Parse(args []string) (Command, error) {
 		return parseClaimCommand(args)
 	case CommandEdit:
 		return parseEditCommand(args)
+	case CommandHelp:
+		return parseHelpCommand(args)
 	case CommandNew:
 		return parseNewCommand(args)
 	case CommandRelease:
@@ -252,8 +255,32 @@ func parseSkillCommand(args []string) (Command, error) {
 	return Command{Name: CommandSkill}, nil
 }
 
+func parseHelpCommand(args []string) (Command, error) {
+	if len(args) != 1 {
+		return Command{}, helpUsageError()
+	}
+
+	return Command{Name: CommandHelp}, nil
+}
+
+func HelpText() string {
+	return strings.Join([]string{
+		"usage: workboard <claim|edit|help|init|new|release|skill|validate> ...",
+		"",
+		"available commands:",
+		"  claim     acquire a claim for a ticket",
+		"  edit      update ticket fields supported by the CLI",
+		"  help      show available commands",
+		"  init      create a new workboard scaffold",
+		"  new       create a new ticket",
+		"  release   release an active claim",
+		"  skill     install the bundled using-workboard skill",
+		"  validate  validate canonical workboard files",
+	}, "\n")
+}
+
 func usageError() error {
-	return fmt.Errorf("usage: workboard <claim|edit|init|new|release|skill|validate> ...")
+	return fmt.Errorf("%s", HelpText())
 }
 
 func newUsageError() error {
@@ -274,4 +301,8 @@ func releaseUsageError() error {
 
 func skillUsageError() error {
 	return fmt.Errorf("usage: workboard skill")
+}
+
+func helpUsageError() error {
+	return fmt.Errorf("usage: workboard help")
 }
