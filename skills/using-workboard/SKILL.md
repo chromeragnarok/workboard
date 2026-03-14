@@ -24,12 +24,12 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports `help`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `skill`, and `validate`.
-   - Do not claim `show`, `event`, `index`, `doctor`, or `reconcile` exist unless you verified a newer build.
+   - The current CLI in this repository supports `help`, `index`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - Do not claim `event`, `doctor`, or `reconcile` exist unless you verified a newer build.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
 4. Choose the safest execution path.
-   - Use the CLI for `help`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `skill`, and `validate`.
+   - Use the CLI for `help`, `index`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read or edit canonical ticket files directly for ticket content, plans, specs, results, events, or workflows that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
@@ -134,6 +134,28 @@ Expect:
 Current defaults:
 - path `.`
 - ttl minutes from `project.yaml`
+
+### Rebuild discovery indexes
+
+Run `workboard index [path]`.
+
+Expect:
+- regeneration of `indexes/tickets_by_status.json`
+- regeneration of `indexes/open_claims.json`
+- regeneration of `indexes/agent_picklist.json`
+- regeneration of `queues/ready.txt`, `queues/blocked.txt`, and `queues/in_progress.txt`
+- expired claims to be treated as inactive in derived discovery views without mutating canonical files
+
+### Show one ticket
+
+Run `workboard show [path] <ticket-id>`.
+
+Expect:
+- a compact summary for one ticket from canonical files
+- dependency status and derived readiness
+- active claim visibility, including winning and contested implementation claims
+- linked `ticket.md`, `spec.md`, `plan.md`, and `result.md` paths
+- recent events without requiring existing index files
 
 ### Install the bundled Workboard skill
 

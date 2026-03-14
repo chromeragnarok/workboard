@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -423,7 +424,7 @@ func TestHelpPrintsAvailableCommands(t *testing.T) {
 		t.Fatalf("expected help not to write stderr, got %q", stderr.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "help", "init", "new", "renew", "release", "skill", "validate"} {
+	for _, command := range []string{"claim", "edit", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stdout.String(), command) {
 			t.Fatalf("expected help output to list %q, got %q", command, stdout.String())
 		}
@@ -457,9 +458,221 @@ func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 		t.Fatalf("expected missing command usage not to write stdout, got %q", stdout.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "help", "init", "new", "renew", "release", "skill", "validate"} {
+	for _, command := range []string{"claim", "edit", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stderr.String(), command) {
 			t.Fatalf("expected usage output to list %q, got %q", command, stderr.String())
+		}
+	}
+}
+
+func TestIndexWritesDerivedViews(t *testing.T) {
+	root := createDiscoveryFixture(t)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"index", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected index to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	var ticketsByStatus ticketsByStatusIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "tickets_by_status.json"), &ticketsByStatus)
+	if _, err := parser.ParseUTCTimestamp(ticketsByStatus.GeneratedAt); err != nil {
+		t.Fatalf("expected generated_at to be RFC3339 UTC: %v", err)
+	}
+
+	doneTicket := projectedTicketByID(t, ticketsByStatus.Statuses["done"], "T-0001")
+	if doneTicket.Ready {
+		t.Fatalf("expected done ticket not to be ready")
+	}
+
+	readyTicket := projectedTicketByID(t, ticketsByStatus.Statuses["backlog"], "T-0002")
+	if !readyTicket.Ready {
+		t.Fatalf("expected T-0002 to be ready")
+	}
+	if readyTicket.WinningClaim != nil {
+		t.Fatalf("expected T-0002 to have no winning claim, got %#v", readyTicket.WinningClaim)
+	}
+
+	blockedTicket := projectedTicketByID(t, ticketsByStatus.Statuses["backlog"], "T-0003")
+	if blockedTicket.Ready {
+		t.Fatalf("expected T-0003 not to be ready")
+	}
+	if got := strings.Join(blockedTicket.BlockedReasons, "\n"); !strings.Contains(got, "waiting on dependency T-0002") {
+		t.Fatalf("expected dependency blocker, got %q", got)
+	}
+
+	contestedTicket := projectedTicketByID(t, ticketsByStatus.Statuses["in_progress"], "T-0004")
+	if contestedTicket.Ready {
+		t.Fatalf("expected contested in-progress ticket not to be ready")
+	}
+	if !contestedTicket.Contested {
+		t.Fatalf("expected T-0004 to be contested")
+	}
+	if contestedTicket.WinningClaim == nil || contestedTicket.WinningClaim.ActorID != "alpha" {
+		t.Fatalf("expected alpha to be the winning claim, got %#v", contestedTicket.WinningClaim)
+	}
+	if len(contestedTicket.ActiveClaims) != 2 {
+		t.Fatalf("expected two active claims, got %d", len(contestedTicket.ActiveClaims))
+	}
+	if contestedTicket.LastActivityAt != "2026-03-13T20:00:00Z" {
+		t.Fatalf("expected last activity from recent event, got %q", contestedTicket.LastActivityAt)
+	}
+
+	expiredClaimTicket := projectedTicketByID(t, ticketsByStatus.Statuses["backlog"], "T-0005")
+	if !expiredClaimTicket.Ready {
+		t.Fatalf("expected expired-claim ticket to remain ready")
+	}
+	if len(expiredClaimTicket.ActiveClaims) != 0 {
+		t.Fatalf("expected expired claims to be ignored, got %d active claims", len(expiredClaimTicket.ActiveClaims))
+	}
+	if expiredClaimTicket.WinningClaim != nil {
+		t.Fatalf("expected expired-claim ticket to have no winning claim, got %#v", expiredClaimTicket.WinningClaim)
+	}
+
+	var openClaims openClaimsIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "open_claims.json"), &openClaims)
+	if len(openClaims.Claims) != 2 {
+		t.Fatalf("expected only active unexpired claims in open_claims.json, got %d", len(openClaims.Claims))
+	}
+	if openClaims.Claims[0].ActorID != "alpha" || !openClaims.Claims[0].Winning || !openClaims.Claims[0].Contested {
+		t.Fatalf("expected alpha winning contested claim first, got %#v", openClaims.Claims[0])
+	}
+	if openClaims.Claims[1].ActorID != "zeta" || openClaims.Claims[1].Winning || !openClaims.Claims[1].Contested {
+		t.Fatalf("expected zeta losing contested claim second, got %#v", openClaims.Claims[1])
+	}
+
+	var picklist agentPicklistIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "agent_picklist.json"), &picklist)
+	if got, want := readyTicketIDs(picklist.ReadyUnclaimed), []string{"T-0002", "T-0005"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("expected ready_unclaimed %v, got %v", want, got)
+	}
+
+	readyQueue := mustReadFile(t, filepath.Join(root, "queues", "ready.txt"))
+	if readyQueue != "T-0002\nT-0005\n" {
+		t.Fatalf("expected ready queue contents, got %q", readyQueue)
+	}
+
+	blockedQueue := mustReadFile(t, filepath.Join(root, "queues", "blocked.txt"))
+	if blockedQueue != "T-0003\twaiting on dependency T-0002\n" {
+		t.Fatalf("expected blocked queue contents, got %q", blockedQueue)
+	}
+
+	inProgressQueue := mustReadFile(t, filepath.Join(root, "queues", "in_progress.txt"))
+	if inProgressQueue != "T-0004\talpha\n" {
+		t.Fatalf("expected in-progress queue contents, got %q", inProgressQueue)
+	}
+}
+
+func TestShowRendersReadyUnclaimedTicketThroughRelativeWorkboardRedirect(t *testing.T) {
+	boardRoot := createDiscoveryFixture(t)
+	projectRoot := filepath.Join(t.TempDir(), "project")
+	mustMkdirAll(t, projectRoot)
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"show", projectRoot, "T-0002"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected show to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	for _, expected := range []string{
+		"ticket: T-0002",
+		"title: Ready ticket",
+		"status: backlog",
+		"ready: yes",
+		"T-0001 (done)",
+		"winning claim: none",
+		"active claims: none",
+		"spec.md",
+		"plan.md",
+		"result.md",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("expected show output to contain %q, got %q", expected, output)
+		}
+	}
+}
+
+func TestShowRendersBlockedTicket(t *testing.T) {
+	root := createDiscoveryFixture(t)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"show", root, "T-0003"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected show to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	for _, expected := range []string{
+		"ticket: T-0003",
+		"title: Blocked ticket",
+		"ready: no",
+		"blocked reasons:",
+		"waiting on dependency T-0002",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("expected blocked ticket output to contain %q, got %q", expected, output)
+		}
+	}
+}
+
+func TestShowRendersContestedInProgressTicketWithRecentEvents(t *testing.T) {
+	root := createDiscoveryFixture(t)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"show", root, "T-0004"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected show to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	for _, expected := range []string{
+		"ticket: T-0004",
+		"title: Contested ticket",
+		"status: in_progress",
+		"ready: no",
+		"winning claim: alpha (agent)",
+		"contested: yes",
+		"active implementation claim held by alpha",
+		"Investigating conflict",
+		"Waiting on reviewer",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("expected contested ticket output to contain %q, got %q", expected, output)
+		}
+	}
+}
+
+func TestShowIgnoresExpiredClaims(t *testing.T) {
+	root := createDiscoveryFixture(t)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"show", root, "T-0005"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected show to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	for _, expected := range []string{
+		"ticket: T-0005",
+		"title: Expired claim ticket",
+		"ready: yes",
+		"winning claim: none",
+		"active claims: none",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("expected expired-claim output to contain %q, got %q", expected, output)
 		}
 	}
 }
@@ -1128,7 +1341,7 @@ func TestRenewExtendsActiveClaimAndPreservesMetadata(t *testing.T) {
 	if !newExpiresAt.After(expiresAt) {
 		t.Fatalf("expected renewed expires_at to be later than %s, got %s", expiresAt, newExpiresAt)
 	}
-	if newExpiresAt.Before(before.Add(45 * time.Minute)) || newExpiresAt.After(after.Add(45*time.Minute)) {
+	if newExpiresAt.Before(before.Add(45*time.Minute)) || newExpiresAt.After(after.Add(45*time.Minute)) {
 		t.Fatalf("expected renewed expiry to reflect the default ttl window, got %s (before=%s after=%s)", newExpiresAt, before, after)
 	}
 
@@ -1179,7 +1392,7 @@ func TestRenewHonorsTTLOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse renewed expires_at: %v", err)
 	}
-	if newExpiresAt.Before(before.Add(90 * time.Minute)) || newExpiresAt.After(after.Add(90*time.Minute)) {
+	if newExpiresAt.Before(before.Add(90*time.Minute)) || newExpiresAt.After(after.Add(90*time.Minute)) {
 		t.Fatalf("expected renewed expiry to reflect the ttl override, got %s (before=%s after=%s)", newExpiresAt, before, after)
 	}
 }
@@ -1723,6 +1936,131 @@ func mustMkdirAll(t *testing.T, path string) {
 	}
 }
 
+type ticketsByStatusIndexFile struct {
+	GeneratedAt string                            `json:"generated_at"`
+	Statuses    map[string][]projectedTicketIndex `json:"statuses"`
+}
+
+type projectedTicketIndex struct {
+	ID             string                `json:"id"`
+	Title          string                `json:"title"`
+	Status         string                `json:"status"`
+	Priority       string                `json:"priority"`
+	Dependencies   []string              `json:"dependencies"`
+	Ready          bool                  `json:"ready"`
+	BlockedReasons []string              `json:"blocked_reasons"`
+	ActiveClaims   []openClaimIndexEntry `json:"active_claims"`
+	WinningClaim   *openClaimIndexEntry  `json:"winning_claim"`
+	Contested      bool                  `json:"contested"`
+	UpdatedAt      string                `json:"updated_at"`
+	LastActivityAt string                `json:"last_activity_at"`
+}
+
+type openClaimsIndexFile struct {
+	GeneratedAt string                `json:"generated_at"`
+	Claims      []openClaimIndexEntry `json:"claims"`
+}
+
+type openClaimIndexEntry struct {
+	TicketID   string   `json:"ticket_id"`
+	ClaimID    string   `json:"claim_id"`
+	ActorID    string   `json:"actor_id"`
+	ActorType  string   `json:"actor_type"`
+	AcquiredAt string   `json:"acquired_at"`
+	ExpiresAt  string   `json:"expires_at"`
+	Intent     []string `json:"intent"`
+	Status     string   `json:"status"`
+	Winning    bool     `json:"winning"`
+	Contested  bool     `json:"contested"`
+}
+
+type agentPicklistIndexFile struct {
+	GeneratedAt         string                 `json:"generated_at"`
+	ReadyUnclaimed      []agentPicklistTicket  `json:"ready_unclaimed"`
+	BlockedNeedingHuman []agentBlockedPicklist `json:"blocked_needing_human"`
+}
+
+type agentPicklistTicket struct {
+	ID       string `json:"id"`
+	Priority string `json:"priority"`
+	Title    string `json:"title"`
+}
+
+type agentBlockedPicklist struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+func createDiscoveryFixture(t *testing.T) string {
+	t.Helper()
+
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{
+		"Completed dependency",
+		"Ready ticket",
+		"Blocked ticket",
+		"Contested ticket",
+		"Expired claim ticket",
+	} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected new to succeed for %q, got %d", title, code)
+		}
+	}
+
+	if code := app.Run([]string{"edit", root, "T-0002", "--depends-on", "T-0001"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected edit for T-0002 to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"edit", root, "T-0003", "--depends-on", "T-0002"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected edit for T-0003 to succeed, got %d", code)
+	}
+
+	for _, replacement := range []struct {
+		ticketID string
+		old      string
+		new      string
+	}{
+		{ticketID: "T-0001", old: "status: backlog", new: "status: done"},
+		{ticketID: "T-0004", old: "status: backlog", new: "status: in_progress"},
+		{ticketID: "T-0001", old: "Describe the work in one short paragraph.", new: "Finish the dependency so downstream tickets can proceed."},
+		{ticketID: "T-0002", old: "Describe the work in one short paragraph.", new: "Ready for an agent to pick up now that the dependency is done."},
+		{ticketID: "T-0003", old: "Describe the work in one short paragraph.", new: "Blocked until the ready ticket is completed."},
+		{ticketID: "T-0004", old: "Describe the work in one short paragraph.", new: "Resolve a contested implementation claim."},
+		{ticketID: "T-0005", old: "Describe the work in one short paragraph.", new: "Expired claims should not block discovery."},
+	} {
+		replaceInFile(t, filepath.Join(root, "tickets", replacement.ticketID, "ticket.md"), replacement.old, replacement.new)
+	}
+
+	for _, timestamp := range []struct {
+		ticketID string
+		value    string
+	}{
+		{ticketID: "T-0001", value: "2026-03-13T09:00:00Z"},
+		{ticketID: "T-0002", value: "2026-03-13T10:00:00Z"},
+		{ticketID: "T-0003", value: "2026-03-13T11:00:00Z"},
+		{ticketID: "T-0004", value: "2026-03-13T18:30:00Z"},
+		{ticketID: "T-0005", value: "2026-03-13T12:00:00Z"},
+	} {
+		ticketPath := filepath.Join(root, "tickets", timestamp.ticketID, "ticket.md")
+		current := mustParseTicket(t, ticketPath).Frontmatter.UpdatedAt
+		replaceInFile(t, ticketPath, "updated_at: "+current, "updated_at: "+timestamp.value)
+	}
+
+	ticket4Dir := filepath.Join(root, "tickets", "T-0004")
+	writeClaimFixture(t, filepath.Join(ticket4Dir, "claims", "alpha.yaml"), "claim_alpha", "T-0004", "alpha", "agent", "2026-03-13T18:00:00Z", "2099-03-13T19:00:00Z", []string{"implement"}, "active")
+	writeClaimFixture(t, filepath.Join(ticket4Dir, "claims", "zeta.yaml"), "claim_zeta", "T-0004", "zeta", "agent", "2026-03-13T18:00:00Z", "2099-03-13T19:00:00Z", []string{"implement"}, "active")
+	writeEventFixture(t, filepath.Join(ticket4Dir, "events", "2026-03-13T19-00-00Z__alpha__worklog.yaml"), "evt_alpha", "T-0004", "2026-03-13T19:00:00Z", "alpha", "agent", "worklog", "Investigating conflict")
+	writeEventFixture(t, filepath.Join(ticket4Dir, "events", "2026-03-13T20-00-00Z__zeta__blocker.yaml"), "evt_zeta", "T-0004", "2026-03-13T20:00:00Z", "zeta", "agent", "blocker", "Waiting on reviewer")
+
+	ticket5Dir := filepath.Join(root, "tickets", "T-0005")
+	writeClaimFixture(t, filepath.Join(ticket5Dir, "claims", "old-agent.yaml"), "claim_old", "T-0005", "old-agent", "agent", "2000-01-01T00:00:00Z", "2000-01-01T00:30:00Z", []string{"implement"}, "active")
+
+	return root
+}
+
 func writeFile(t *testing.T, path string, contents string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -1818,6 +2156,49 @@ func mustListYAMLFiles(t *testing.T, dir string) []string {
 	return paths
 }
 
+func mustReadJSON(t *testing.T, path string, target any) {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) string {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(data)
+}
+
+func projectedTicketByID(t *testing.T, tickets []projectedTicketIndex, ticketID string) projectedTicketIndex {
+	t.Helper()
+
+	for _, ticket := range tickets {
+		if ticket.ID == ticketID {
+			return ticket
+		}
+	}
+
+	t.Fatalf("expected projected ticket %s to exist in %#v", ticketID, tickets)
+	return projectedTicketIndex{}
+}
+
+func readyTicketIDs(tickets []agentPicklistTicket) []string {
+	ids := make([]string, 0, len(tickets))
+	for _, ticket := range tickets {
+		ids = append(ids, ticket.ID)
+	}
+	return ids
+}
+
 func writeClaimFixture(t *testing.T, path string, claimID string, ticketID string, actorID string, actorType string, acquiredAt string, expiresAt string, intents []string, status string) {
 	t.Helper()
 
@@ -1837,4 +2218,22 @@ func writeClaimFixture(t *testing.T, path string, claimID string, ticketID strin
 	lines = append(lines, "status: "+status, "")
 
 	writeFile(t, path, strings.Join(lines, "\n"))
+}
+
+func writeEventFixture(t *testing.T, path string, eventID string, ticketID string, timestamp string, actorID string, actorType string, kind string, summary string) {
+	t.Helper()
+
+	writeFile(t, path, strings.Join([]string{
+		"version: 1",
+		"event_id: " + eventID,
+		"ticket_id: " + ticketID,
+		"timestamp: " + timestamp,
+		"actor:",
+		"  id: " + actorID,
+		"  type: " + actorType,
+		"kind: " + kind,
+		"summary: " + summary,
+		"payload: {}",
+		"",
+	}, "\n"))
 }

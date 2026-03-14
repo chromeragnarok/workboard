@@ -51,6 +51,12 @@ func RunWithIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Write
 	case cli.CommandHelp:
 		fmt.Fprintln(stdout, cli.HelpText())
 		return 0
+	case cli.CommandIndex:
+		if err := runIndex(command.Path, stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case cli.CommandNew:
 		if err := runNew(command.Path, command.Title, command.Priority, command.Dependencies, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -65,6 +71,12 @@ func RunWithIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Write
 		return 0
 	case cli.CommandRelease:
 		if err := runRelease(command.Path, command.TicketID, command.ActorID, stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+	case cli.CommandShow:
+		if err := runShow(command.Path, command.TicketID, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
