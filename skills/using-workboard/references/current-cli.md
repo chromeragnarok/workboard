@@ -1,6 +1,6 @@
 # Current CLI
 
-This repository's current CLI surface is limited to `init`, `new`, and `validate`. Verify a newer binary before using other verbs.
+This repository's current CLI surface is `init`, `new`, `edit`, and `validate`. Verify a newer binary before using other verbs.
 
 ## Commands
 
@@ -8,11 +8,19 @@ This repository's current CLI surface is limited to `init`, `new`, and `validate
   - Default path is `.`.
   - Creates the board scaffold at the board root or redirected board from `.workboard`.
   - Refuses to overwrite existing canonical files.
-- `workboard new [path] <title> [--priority <priority>]`
+- `workboard new [path] <title> [--priority <priority>] [--depends-on <ticket-id>]...`
   - Default path is `.`.
   - Default priority is `P2`.
   - Reads allowed priorities from `project.yaml` and fails on unknown values.
   - Allocates the next ticket ID from existing `tickets/T-####` directories.
+  - Each dependency ticket must already exist.
+  - Duplicate dependency IDs are normalized away and stored in lexical order.
+  - Fails if the resulting dependency graph would contain a cycle.
+- `workboard edit [path] <ticket-id> --depends-on <ticket-id>...`
+  - Default path is `.`.
+  - Replaces the ticket's `dependencies` list with the provided values.
+  - Refreshes `updated_at`.
+  - Fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle.
 - `workboard validate [path]`
   - Default path is `.`.
   - Validates canonical files without mutating them.
@@ -32,6 +40,7 @@ This repository's current CLI surface is limited to `init`, `new`, and `validate
 - strict frontmatter parsing for ticket markdown documents
 - duplicate agent IDs and ticket IDs
 - ticket status and priority membership against `project.yaml`
+- dependency target existence and dependency cycle detection
 - `spec`, `plan`, and `result` path sanity
 - matching `ticket_id` values in linked markdown docs
 - UTC timestamp parsing for tickets, claims, and events

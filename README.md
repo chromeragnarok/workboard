@@ -8,7 +8,8 @@ This project should be implemented in **Go** and designed to run on **macOS, Win
 
 Milestone 1 is implemented today with:
 - `workboard init [path]`
-- `workboard new [path] "Title" [--priority P1]`
+- `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
+- `workboard edit [path] <ticket-id> --depends-on T-0001...`
 - `workboard validate [path]`
 
 Quick start:
@@ -18,6 +19,7 @@ make build
 make install-home
 workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
+workboard edit ./example-board T-0001 --depends-on T-0003
 workboard validate ./example-board
 ```
 
@@ -35,7 +37,7 @@ or:
 /absolute/path/to/shared/workboard
 ```
 
-When `.workboard` is present, `workboard init`, `workboard new`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
+When `.workboard` is present, `workboard init`, `workboard new`, `workboard edit`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
 
 On macOS you can choose either install path:
 
@@ -66,13 +68,25 @@ Installs to `/usr/local/bin/workboard`.
 - `ticket.md`, `spec.md`, `plan.md`, and `result.md`
 - empty `claims/` and `events/` directories inside the ticket
 - `status: backlog` and `priority: P2` by default, unless `--priority` is provided
+- an optional normalized dependency list when `--depends-on` is provided
+
+`edit` currently supports:
+- replacing a ticket's `dependencies` list with repeatable `--depends-on` flags
+- updating `updated_at` when the dependency list changes
+- failing if the target ticket or any dependency ticket does not exist
 
 `validate` checks:
 - YAML and frontmatter parseability for canonical files
 - duplicate agent and ticket IDs
 - ticket status and priority membership against `project.yaml`
+- dependency references to existing tickets and dependency cycles
 - ticket `spec` / `plan` / `result` references
 - claim and event timestamp validity
+
+Dependency rules:
+- every `--depends-on` ticket must already exist
+- `workboard new` and `workboard edit` reject dependency cycles
+- dependency lists are normalized by trimming duplicates and sorting ticket IDs
 
 Example output after `new`:
 

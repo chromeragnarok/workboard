@@ -20,13 +20,14 @@ type Problem struct {
 }
 
 type validator struct {
-	root         string
-	problems     []Problem
-	project      model.ProjectConfig
-	statuses     map[string]struct{}
-	priorities   map[string]struct{}
-	seenAgentIDs map[string]string
-	seenTicketID map[string]string
+	root               string
+	problems           []Problem
+	project            model.ProjectConfig
+	statuses           map[string]struct{}
+	priorities         map[string]struct{}
+	seenAgentIDs       map[string]string
+	seenTicketID       map[string]string
+	ticketDependencies map[string][]string
 }
 
 func Root(root string) ([]Problem, error) {
@@ -36,16 +37,18 @@ func Root(root string) ([]Problem, error) {
 	}
 
 	v := &validator{
-		root:         absRoot,
-		statuses:     make(map[string]struct{}),
-		priorities:   make(map[string]struct{}),
-		seenAgentIDs: make(map[string]string),
-		seenTicketID: make(map[string]string),
+		root:               absRoot,
+		statuses:           make(map[string]struct{}),
+		priorities:         make(map[string]struct{}),
+		seenAgentIDs:       make(map[string]string),
+		seenTicketID:       make(map[string]string),
+		ticketDependencies: make(map[string][]string),
 	}
 
 	v.validateProject()
 	v.validateAgents()
 	v.validateTickets()
+	v.validateTicketDependencies()
 
 	sort.Slice(v.problems, func(i, j int) bool {
 		if v.problems[i].Path == v.problems[j].Path {
@@ -203,6 +206,7 @@ func (v *validator) validateTicketFrontmatter(relPath string, frontmatter model.
 		v.add(relPath, fmt.Sprintf("duplicate ticket id %q", frontmatter.ID))
 	} else {
 		v.seenTicketID[frontmatter.ID] = relPath
+		v.ticketDependencies[frontmatter.ID] = model.NormalizeDependencies(frontmatter.Dependencies)
 	}
 
 	if strings.TrimSpace(frontmatter.Title) == "" {
@@ -221,6 +225,12 @@ func (v *validator) validateTicketFrontmatter(relPath string, frontmatter model.
 	if strings.TrimSpace(frontmatter.Requester) == "" {
 		v.add(relPath, "requester is required")
 	}
+	for _, dependency := range frontmatter.Dependencies {
+		if strings.TrimSpace(dependency) == "" {
+			v.add(relPath, "dependencies must not contain empty values")
+			break
+		}
+	}
 	if _, err := parser.ParseUTCTimestamp(frontmatter.CreatedAt); err != nil {
 		v.add(relPath, fmt.Sprintf("created_at %s", err.Error()))
 	}
@@ -235,6 +245,27 @@ func (v *validator) validateTicketFrontmatter(relPath string, frontmatter model.
 	}
 	if strings.TrimSpace(frontmatter.Result) == "" {
 		v.add(relPath, "result is required")
+	}
+}
+
+func (v *validator) validateTicketDependencies() {
+	for ticketID, dependencies := range v.ticketDependencies {
+		relPath, ok := v.seenTicketID[ticketID]
+		if !ok {
+			continue
+		}
+
+		for _, dependency := range dependencies {
+			if _, exists := v.seenTicketID[dependency]; !exists {
+				v.add(relPath, fmt.Sprintf("dependency ticket %q does not exist", dependency))
+			}
+		}
+	}
+
+	for _, ticketID := range model.TicketsInDependencyCycles(v.ticketDependencies) {
+		if relPath, ok := v.seenTicketID[ticketID]; ok {
+			v.add(relPath, "dependency cycle detected")
+		}
 	}
 }
 
