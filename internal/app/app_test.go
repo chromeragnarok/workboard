@@ -342,6 +342,122 @@ func TestNewUsesAbsoluteWorkboardRedirect(t *testing.T) {
 	}
 }
 
+func TestRunSkillInstallsUsingWorkboardIntoDetectedHomes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	mustMkdirAll(t, filepath.Join(home, ".codex"))
+	mustMkdirAll(t, filepath.Join(home, ".claude"))
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"skill"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected skill to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	for _, rel := range []string{
+		filepath.Join(".codex", "skills", "using-workboard", "SKILL.md"),
+		filepath.Join(".claude", "skills", "using-workboard", "SKILL.md"),
+		filepath.Join(".codex", "skills", "using-workboard", "agents", "openai.yaml"),
+		filepath.Join(".claude", "skills", "using-workboard", "references", "current-cli.md"),
+	} {
+		if _, err := os.Stat(filepath.Join(home, rel)); err != nil {
+			t.Fatalf("expected %s to exist: %v", rel, err)
+		}
+	}
+
+	if !strings.Contains(stdout.String(), "installed using-workboard") {
+		t.Fatalf("expected install output, got %q", stdout.String())
+	}
+}
+
+func TestRunSkillSkipsExistingTargetsAndInstallsMissingOnes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	existingSkillDir := filepath.Join(home, ".codex", "skills", "using-workboard")
+	mustMkdirAll(t, existingSkillDir)
+	writeFile(t, filepath.Join(existingSkillDir, "SKILL.md"), "keep me\n")
+	mustMkdirAll(t, filepath.Join(home, ".claude"))
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"skill"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected skill to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	skillContents, err := os.ReadFile(filepath.Join(existingSkillDir, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read existing codex skill: %v", err)
+	}
+	if string(skillContents) != "keep me\n" {
+		t.Fatalf("expected existing codex skill to be preserved, got %q", string(skillContents))
+	}
+
+	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "using-workboard", "SKILL.md")); err != nil {
+		t.Fatalf("expected missing claude install to be created: %v", err)
+	}
+
+	output := stdout.String()
+	if !strings.Contains(output, "using-workboard already installed at") {
+		t.Fatalf("expected already-installed output, got %q", output)
+	}
+	if !strings.Contains(output, "installed using-workboard to") {
+		t.Fatalf("expected install output, got %q", output)
+	}
+}
+
+func TestRunSkillFailsWhenAllDetectedTargetsAlreadyInstalled(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	for _, rel := range []string{
+		filepath.Join(".codex", "skills", "using-workboard"),
+		filepath.Join(".claude", "skills", "using-workboard"),
+	} {
+		mustMkdirAll(t, filepath.Join(home, rel))
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"skill"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected skill to fail when all targets already exist, got exit code %d", exitCode)
+	}
+
+	if !strings.Contains(stdout.String(), "using-workboard already installed at") {
+		t.Fatalf("expected already-installed stdout, got %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "already installed in all detected skill directories") {
+		t.Fatalf("expected already-installed error, got %q", stderr.String())
+	}
+}
+
+func TestRunSkillFailsWhenNoSupportedHomesExist(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.Run([]string{"skill"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected skill to fail when no supported homes exist, got exit code %d", exitCode)
+	}
+
+	if stdout.Len() != 0 {
+		t.Fatalf("expected no stdout when no homes are present, got %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "no supported skill homes found") {
+		t.Fatalf("expected no-supported-homes error, got %q", stderr.String())
+	}
+}
+
 func TestValidateUsesWorkboardRedirect(t *testing.T) {
 	tempRoot := t.TempDir()
 	projectRoot := filepath.Join(tempRoot, "project")

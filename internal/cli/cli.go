@@ -8,6 +8,7 @@ import (
 const (
 	CommandInit     = "init"
 	CommandNew      = "new"
+	CommandSkill    = "skill"
 	CommandValidate = "validate"
 )
 
@@ -28,6 +29,8 @@ func Parse(args []string) (Command, error) {
 		return parsePathCommand(args)
 	case CommandNew:
 		return parseNewCommand(args)
+	case CommandSkill:
+		return parseSkillCommand(args)
 	default:
 		return Command{}, usageError()
 	}
@@ -83,10 +86,22 @@ func parseNewCommand(args []string) (Command, error) {
 	return command, nil
 }
 
+func parseSkillCommand(args []string) (Command, error) {
+	if len(args) != 1 {
+		return Command{}, skillUsageError()
+	}
+
+	return Command{Name: CommandSkill}, nil
+}
+
 func usageError() error {
-	return fmt.Errorf("usage: workboard <init|new|validate> ...")
+	return fmt.Errorf("usage: workboard <init|new|skill|validate> ...")
 }
 
 func newUsageError() error {
 	return fmt.Errorf("usage: workboard new [path] <title> [--priority <priority>]")
+}
+
+func skillUsageError() error {
+	return fmt.Errorf("usage: workboard skill")
 }
