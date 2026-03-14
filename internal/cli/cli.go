@@ -8,6 +8,7 @@ import (
 
 const (
 	CommandClaim    = "claim"
+	CommandEvent    = "event"
 	CommandInit     = "init"
 	CommandEdit     = "edit"
 	CommandHelp     = "help"
@@ -21,16 +22,19 @@ const (
 )
 
 type Command struct {
-	Name         string
-	Path         string
-	Title        string
-	TicketID     string
-	Priority     string
-	Dependencies []string
-	ActorID      string
-	ActorType    string
-	TTLMinutes   int
-	Intents      []string
+	Name           string
+	Path           string
+	Title          string
+	TicketID       string
+	Priority       string
+	Dependencies   []string
+	ActorID        string
+	ActorType      string
+	EventKind      string
+	Summary        string
+	PayloadEntries []string
+	TTLMinutes     int
+	Intents        []string
 }
 
 func Parse(args []string) (Command, error) {
@@ -43,6 +47,8 @@ func Parse(args []string) (Command, error) {
 		return parsePathCommand(args)
 	case CommandClaim:
 		return parseClaimCommand(args)
+	case CommandEvent:
+		return parseEventCommand(args)
 	case CommandEdit:
 		return parseEditCommand(args)
 	case CommandHelp:
@@ -216,6 +222,79 @@ func parseClaimCommand(args []string) (Command, error) {
 	return command, nil
 }
 
+func parseEventCommand(args []string) (Command, error) {
+	command := Command{Name: CommandEvent, Path: "."}
+	positionals := make([]string, 0, 2)
+
+	for idx := 1; idx < len(args); idx++ {
+		arg := args[idx]
+		switch arg {
+		case "--actor":
+			if idx+1 >= len(args) {
+				return Command{}, eventUsageError()
+			}
+			command.ActorID = args[idx+1]
+			idx++
+		case "--type":
+			if idx+1 >= len(args) {
+				return Command{}, eventUsageError()
+			}
+			command.ActorType = args[idx+1]
+			if command.ActorType != "agent" && command.ActorType != "human" {
+				return Command{}, eventUsageError()
+			}
+			idx++
+		case "--kind":
+			if idx+1 >= len(args) {
+				return Command{}, eventUsageError()
+			}
+			command.EventKind = args[idx+1]
+			idx++
+		case "--summary":
+			if idx+1 >= len(args) {
+				return Command{}, eventUsageError()
+			}
+			command.Summary = args[idx+1]
+			idx++
+		case "--payload":
+			if idx+1 >= len(args) {
+				return Command{}, eventUsageError()
+			}
+			payloadEntry := args[idx+1]
+			separatorIndex := strings.Index(payloadEntry, "=")
+			if separatorIndex <= 0 || strings.TrimSpace(payloadEntry[:separatorIndex]) == "" {
+				return Command{}, eventUsageError()
+			}
+			command.PayloadEntries = append(command.PayloadEntries, payloadEntry)
+			idx++
+		default:
+			if strings.HasPrefix(arg, "--") {
+				return Command{}, eventUsageError()
+			}
+			positionals = append(positionals, arg)
+		}
+	}
+
+	switch len(positionals) {
+	case 1:
+		command.TicketID = positionals[0]
+	case 2:
+		command.Path = positionals[0]
+		command.TicketID = positionals[1]
+	default:
+		return Command{}, eventUsageError()
+	}
+
+	if strings.TrimSpace(command.TicketID) == "" ||
+		strings.TrimSpace(command.ActorID) == "" ||
+		strings.TrimSpace(command.EventKind) == "" ||
+		strings.TrimSpace(command.Summary) == "" {
+		return Command{}, eventUsageError()
+	}
+
+	return command, nil
+}
+
 func parseReleaseCommand(args []string) (Command, error) {
 	command := Command{Name: CommandRelease, Path: "."}
 	positionals := make([]string, 0, 2)
@@ -349,11 +428,12 @@ func parseHelpCommand(args []string) (Command, error) {
 
 func HelpText() string {
 	return strings.Join([]string{
-		"usage: workboard <claim|edit|help|index|init|new|renew|release|show|skill|validate> ...",
+		"usage: workboard <claim|edit|event|help|index|init|new|renew|release|show|skill|validate> ...",
 		"",
 		"available commands:",
 		"  claim     acquire a claim for a ticket",
 		"  edit      update ticket fields supported by the CLI",
+		"  event     append an event to a ticket",
 		"  help      show available commands",
 		"  index     rebuild derived indexes and queues",
 		"  init      create a new workboard scaffold",
@@ -380,6 +460,10 @@ func editUsageError() error {
 
 func claimUsageError() error {
 	return fmt.Errorf("usage: workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]")
+}
+
+func eventUsageError() error {
+	return fmt.Errorf("usage: workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]")
 }
 
 func renewUsageError() error {
