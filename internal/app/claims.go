@@ -161,6 +161,98 @@ func runRelease(root string, ticketID string, actorID string, stdout io.Writer, 
 	return nil
 }
 
+func runRenew(root string, ticketID string, actorID string, ttlMinutes int, stdout io.Writer, stderr io.Writer) error {
+	_ = stderr
+
+	absRoot, err := resolveBoardRoot(root)
+	if err != nil {
+		return err
+	}
+
+	project, err := loadProjectConfig(absRoot)
+	if err != nil {
+		return err
+	}
+	if err := ensureTicketExists(absRoot, ticketID); err != nil {
+		return err
+	}
+
+	if ttlMinutes == 0 {
+		ttlMinutes = project.ClaimPolicy.DefaultTTLMinutes
+	}
+	if ttlMinutes <= 0 {
+		return fmt.Errorf("claim ttl must be greater than 0")
+	}
+
+	now := time.Now().UTC()
+	records, err := fsstore.ListClaims(absRoot, ticketID)
+	if err != nil {
+		return err
+	}
+
+	record, ok := findClaimForActor(records, actorID)
+	if !ok || strings.TrimSpace(record.Claim.Status) != "active" {
+		return fmt.Errorf("no active claim for actor %s on ticket %s", actorID, ticketID)
+	}
+
+	expiresAt, err := parser.ParseUTCTimestamp(record.Claim.ExpiresAt)
+	if err != nil {
+		return fmt.Errorf("parse claim %s expires_at: %w", record.Claim.ClaimID, err)
+	}
+	if !expiresAt.After(now) {
+		return fmt.Errorf("claim for actor %s on ticket %s is expired", actorID, ticketID)
+	}
+
+	if hasIntent(record.Claim.Intent, "implement") {
+		winner, winnerFound, err := winningImplementationClaim(records, now)
+		if err != nil {
+			return err
+		}
+		if winnerFound && winner.ActorID != actorID {
+			return fmt.Errorf("claim cannot be renewed because winning implementation claim is held by %s", winner.ActorID)
+		}
+	}
+
+	previousExpiresAt := record.Claim.ExpiresAt
+	renewedUntil := now.Add(time.Duration(ttlMinutes) * time.Minute)
+	if renewedUntil.After(expiresAt) {
+		record.Claim.ExpiresAt = renewedUntil.Format(time.RFC3339)
+	}
+
+	if err := fsstore.WriteClaimAtPath(record.Path, record.Claim); err != nil {
+		return err
+	}
+
+	eventID, err := fsstore.NewOpaqueID("evt", now)
+	if err != nil {
+		return err
+	}
+
+	event := model.Event{
+		Version:   1,
+		EventID:   eventID,
+		TicketID:  ticketID,
+		Timestamp: now.Format(time.RFC3339),
+		Actor: model.EventActor{
+			ID:   actorID,
+			Type: record.Claim.ActorType,
+		},
+		Kind:    "claim-renewed",
+		Summary: fmt.Sprintf("%s renewed a claim on %s", actorID, ticketID),
+		Payload: map[string]any{
+			"claim_id":            record.Claim.ClaimID,
+			"previous_expires_at": previousExpiresAt,
+			"new_expires_at":      record.Claim.ExpiresAt,
+		},
+	}
+	if _, err := fsstore.AppendEvent(absRoot, ticketID, actorID, event.Kind, event); err != nil {
+		return err
+	}
+
+	fmt.Fprintf(stdout, "renewed claim on %s for %s\n", ticketID, actorID)
+	return nil
+}
+
 func ensureTicketExists(root string, ticketID string) error {
 	exists, err := fsstore.TicketExists(root, ticketID)
 	if err != nil {
@@ -218,6 +310,15 @@ func winningImplementationClaim(records []fsstore.ClaimRecord, now time.Time) (m
 	}
 
 	return winner, found, nil
+}
+
+func findClaimForActor(records []fsstore.ClaimRecord, actorID string) (fsstore.ClaimRecord, bool) {
+	for _, record := range records {
+		if record.Claim.ActorID == actorID {
+			return record, true
+		}
+	}
+	return fsstore.ClaimRecord{}, false
 }
 
 func findActiveClaimForActor(records []fsstore.ClaimRecord, actorID string, now time.Time) (fsstore.ClaimRecord, bool, error) {

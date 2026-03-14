@@ -24,12 +24,12 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports `help`, `index`, `init`, `new`, `edit`, `claim`, `release`, `show`, `skill`, and `validate`.
+   - The current CLI in this repository supports `help`, `index`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Do not claim `event`, `doctor`, or `reconcile` exist unless you verified a newer build.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
 4. Choose the safest execution path.
-   - Use the CLI for `help`, `index`, `init`, `new`, `edit`, `claim`, `release`, `show`, `skill`, and `validate`.
+   - Use the CLI for `help`, `index`, `init`, `new`, `edit`, `claim`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read or edit canonical ticket files directly for ticket content, plans, specs, results, events, or workflows that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
@@ -120,6 +120,20 @@ Expect:
 - the actor's active claim to be marked `released`
 - a `claim-released` event to be appended under `tickets/<id>/events/`
 - the command to fail if the actor has no active claim on the ticket
+
+### Renew a ticket claim
+
+Run `workboard renew [path] <ticket-id> --actor <actor-id> [--ttl-minutes <minutes>]`.
+
+Expect:
+- the actor's existing active claim file to keep the same `claim_id`, `acquired_at`, `actor_type`, and `intent`
+- only `expires_at` to change, and never to move earlier than the current value
+- a `claim-renewed` event to be appended under `tickets/<id>/events/`
+- the command to fail if the actor has no active claim, the claim is expired, or an implementation claim is no longer the winning one
+
+Current defaults:
+- path `.`
+- ttl minutes from `project.yaml`
 
 ### Rebuild discovery indexes
 
