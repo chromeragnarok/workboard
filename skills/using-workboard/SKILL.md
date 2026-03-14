@@ -24,13 +24,13 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports `init`, `new`, `edit`, `skill`, and `validate`.
-   - Do not claim `show`, `claim`, `release`, `event`, `index`, `doctor`, or `reconcile` exist unless you verified a newer build.
+   - The current CLI in this repository supports `help`, `init`, `new`, `edit`, `claim`, `release`, `skill`, and `validate`.
+   - Do not claim `show`, `event`, `index`, `doctor`, or `reconcile` exist unless you verified a newer build.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
 4. Choose the safest execution path.
-   - Use the CLI for `init`, `new`, `edit`, `skill`, and `validate`.
-   - Read or edit canonical ticket files directly for ticket content, plans, specs, results, claims, or events that are not yet covered by the CLI.
+   - Use the CLI for `help`, `init`, `new`, `edit`, `claim`, `release`, `skill`, and `validate`.
+   - Read or edit canonical ticket files directly for ticket content, plans, specs, results, events, or workflows that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
 ## Rules
@@ -46,6 +46,15 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
 - Run `workboard validate [path]` after canonical edits when the CLI is available.
 
 ## Common Tasks
+
+### Discover available commands
+
+Run `workboard help`.
+
+Expect:
+- a top-level usage line
+- the current list of supported commands
+- exit code `0`
 
 ### Initialize a board
 
@@ -87,6 +96,30 @@ Expect:
 - the ticket's `dependencies` list is replaced with the provided values
 - `updated_at` is refreshed
 - the command fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle
+
+### Claim a ticket
+
+Run `workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]...`.
+
+Expect:
+- the actor's claim file to be created or replaced under `tickets/<id>/claims/`
+- a `claim-acquired` event to be appended under `tickets/<id>/events/`
+- the command to fail if `--actor` is missing or the ticket does not exist
+
+Current defaults:
+- path `.`
+- actor type `agent`
+- ttl minutes from `project.yaml`
+- intent `implement` when none are provided
+
+### Release a ticket claim
+
+Run `workboard release [path] <ticket-id> --actor <actor-id>`.
+
+Expect:
+- the actor's active claim to be marked `released`
+- a `claim-released` event to be appended under `tickets/<id>/events/`
+- the command to fail if the actor has no active claim on the ticket
 
 ### Install the bundled Workboard skill
 
