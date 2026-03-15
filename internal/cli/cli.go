@@ -7,19 +7,20 @@ import (
 )
 
 const (
-	CommandClaim    = "claim"
-	CommandDoctor   = "doctor"
-	CommandEvent    = "event"
-	CommandInit     = "init"
-	CommandEdit     = "edit"
-	CommandHelp     = "help"
-	CommandIndex    = "index"
-	CommandNew      = "new"
-	CommandRenew    = "renew"
-	CommandRelease  = "release"
-	CommandShow     = "show"
-	CommandSkill    = "skill"
-	CommandValidate = "validate"
+	CommandClaim     = "claim"
+	CommandDoctor    = "doctor"
+	CommandEvent     = "event"
+	CommandInit      = "init"
+	CommandEdit      = "edit"
+	CommandHelp      = "help"
+	CommandIndex     = "index"
+	CommandNew       = "new"
+	CommandReconcile = "reconcile"
+	CommandRenew     = "renew"
+	CommandRelease   = "release"
+	CommandShow      = "show"
+	CommandSkill     = "skill"
+	CommandValidate  = "validate"
 )
 
 type Command struct {
@@ -58,6 +59,8 @@ func Parse(args []string) (Command, error) {
 		return parseHelpCommand(args)
 	case CommandNew:
 		return parseNewCommand(args)
+	case CommandReconcile:
+		return parseReconcileCommand(args)
 	case CommandRenew:
 		return parseRenewCommand(args)
 	case CommandRelease:
@@ -231,6 +234,19 @@ func parseDoctorCommand(args []string) (Command, error) {
 	}
 
 	command := Command{Name: CommandDoctor, Path: "."}
+	if len(args) == 2 {
+		command.Path = args[1]
+	}
+
+	return command, nil
+}
+
+func parseReconcileCommand(args []string) (Command, error) {
+	if len(args) > 2 {
+		return Command{}, reconcileUsageError()
+	}
+
+	command := Command{Name: CommandReconcile, Path: "."}
 	if len(args) == 2 {
 		command.Path = args[1]
 	}
@@ -444,7 +460,7 @@ func parseHelpCommand(args []string) (Command, error) {
 
 func HelpText() string {
 	return strings.Join([]string{
-		"usage: workboard <claim|doctor|edit|event|help|index|init|new|renew|release|show|skill|validate> ...",
+		"usage: workboard <claim|doctor|edit|event|help|index|init|new|reconcile|renew|release|show|skill|validate> ...",
 		"",
 		"available commands:",
 		"  claim     acquire a claim for a ticket",
@@ -455,6 +471,7 @@ func HelpText() string {
 		"  index     rebuild derived indexes and queues",
 		"  init      create a new workboard scaffold",
 		"  new       create a new ticket",
+		"  reconcile normalize claim state and rebuild derived files",
 		"  renew     extend an active claim without resetting priority",
 		"  release   release an active claim",
 		"  show      display a compact ticket summary",
@@ -481,6 +498,10 @@ func claimUsageError() error {
 
 func doctorUsageError() error {
 	return fmt.Errorf("usage: workboard doctor [path]")
+}
+
+func reconcileUsageError() error {
+	return fmt.Errorf("usage: workboard reconcile [path]")
 }
 
 func eventUsageError() error {

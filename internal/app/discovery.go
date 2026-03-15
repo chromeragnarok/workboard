@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -107,6 +108,8 @@ type agentBlockedPicklist struct {
 	Reason string `json:"reason"`
 }
 
+const derivedFilesCount = 6
+
 func runIndex(root string, stdout io.Writer, stderr io.Writer) error {
 	_ = stderr
 
@@ -120,21 +123,136 @@ func runIndex(root string, stdout io.Writer, stderr io.Writer) error {
 		return err
 	}
 
-	if err := writeTicketsByStatusIndex(absRoot, board); err != nil {
-		return err
-	}
-	if err := writeOpenClaimsIndex(absRoot, board); err != nil {
-		return err
-	}
-	if err := writeAgentPicklistIndex(absRoot, board); err != nil {
-		return err
-	}
-	if err := writeQueues(absRoot, board); err != nil {
+	if _, err := writeAllDerivedState(absRoot, board); err != nil {
 		return err
 	}
 
 	fmt.Fprintf(stdout, "rebuilt discovery indexes at %s\n", absRoot)
 	return nil
+}
+
+func writeAllDerivedState(root string, board *projectedBoard) (int, error) {
+	files, err := derivedFilePayloads(board)
+	if err != nil {
+		return 0, err
+	}
+
+	for _, file := range files {
+		if err := fsstore.WriteDerivedFile(root, file.relPath, file.data); err != nil {
+			return 0, err
+		}
+	}
+
+	return len(files), nil
+}
+
+func refreshDerivedStateIfStale(root string, board *projectedBoard) (int, error) {
+	files, err := derivedFilePayloads(board)
+	if err != nil {
+		return 0, err
+	}
+
+	stale := false
+	for _, file := range files {
+		actual, err := os.ReadFile(filepath.Join(root, file.relPath))
+		if err != nil {
+			if os.IsNotExist(err) {
+				stale = true
+				break
+			}
+			return 0, fmt.Errorf("read %s: %w", file.relPath, err)
+		}
+		fileStale, err := derivedFilePayloadIsStale(file.relPath, actual, file.data)
+		if err != nil {
+			return 0, fmt.Errorf("compare %s: %w", file.relPath, err)
+		}
+		if fileStale {
+			stale = true
+			break
+		}
+	}
+
+	if !stale {
+		return 0, nil
+	}
+
+	for _, file := range files {
+		if err := fsstore.WriteDerivedFile(root, file.relPath, file.data); err != nil {
+			return 0, err
+		}
+	}
+
+	return len(files), nil
+}
+
+type derivedFilePayload struct {
+	relPath string
+	data    []byte
+}
+
+func derivedFilePayloads(board *projectedBoard) ([]derivedFilePayload, error) {
+	files := make([]derivedFilePayload, 0, derivedFilesCount)
+
+	ticketsByStatusPath := filepath.Join("indexes", "tickets_by_status.json")
+	ticketsByStatusData, err := marshalDerivedJSON(buildTicketsByStatusIndex(board), ticketsByStatusPath)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, derivedFilePayload{relPath: ticketsByStatusPath, data: ticketsByStatusData})
+
+	openClaimsPath := filepath.Join("indexes", "open_claims.json")
+	openClaimsData, err := marshalDerivedJSON(buildOpenClaimsIndex(board), openClaimsPath)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, derivedFilePayload{relPath: openClaimsPath, data: openClaimsData})
+
+	agentPicklistPath := filepath.Join("indexes", "agent_picklist.json")
+	agentPicklistData, err := marshalDerivedJSON(buildAgentPicklistIndex(board), agentPicklistPath)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, derivedFilePayload{relPath: agentPicklistPath, data: agentPicklistData})
+
+	queues := buildQueueContents(board)
+	files = append(files, derivedFilePayload{relPath: filepath.Join("queues", "ready.txt"), data: queues.ready})
+	files = append(files, derivedFilePayload{relPath: filepath.Join("queues", "blocked.txt"), data: queues.blocked})
+	files = append(files, derivedFilePayload{relPath: filepath.Join("queues", "in_progress.txt"), data: queues.inProgress})
+
+	return files, nil
+}
+
+func derivedFilePayloadIsStale(relPath string, actual []byte, expected []byte) (bool, error) {
+	if filepath.Ext(relPath) != ".json" {
+		return !bytes.Equal(actual, expected), nil
+	}
+
+	normalizedActual, err := normalizeDerivedJSONForComparison(actual)
+	if err != nil {
+		// Invalid JSON on disk should be treated as stale so reconcile repairs it.
+		return true, nil
+	}
+	normalizedExpected, err := normalizeDerivedJSONForComparison(expected)
+	if err != nil {
+		return false, err
+	}
+
+	return !bytes.Equal(normalizedActual, normalizedExpected), nil
+}
+
+func normalizeDerivedJSONForComparison(data []byte) ([]byte, error) {
+	payload := make(map[string]any)
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, err
+	}
+
+	delete(payload, "generated_at")
+
+	normalized, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return normalized, nil
 }
 
 func runShow(root string, ticketID string, stdout io.Writer, stderr io.Writer) error {
