@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -131,19 +132,90 @@ func runIndex(root string, stdout io.Writer, stderr io.Writer) error {
 }
 
 func writeAllDerivedState(root string, board *projectedBoard) (int, error) {
-	if err := writeTicketsByStatusIndex(root, board); err != nil {
+	files, err := derivedFilePayloads(board)
+	if err != nil {
 		return 0, err
 	}
-	if err := writeOpenClaimsIndex(root, board); err != nil {
+
+	for _, file := range files {
+		if err := fsstore.WriteDerivedFile(root, file.relPath, file.data); err != nil {
+			return 0, err
+		}
+	}
+
+	return len(files), nil
+}
+
+func refreshDerivedStateIfStale(root string, board *projectedBoard) (int, error) {
+	files, err := derivedFilePayloads(board)
+	if err != nil {
 		return 0, err
 	}
-	if err := writeAgentPicklistIndex(root, board); err != nil {
-		return 0, err
+
+	stale := false
+	for _, file := range files {
+		actual, err := os.ReadFile(filepath.Join(root, file.relPath))
+		if err != nil {
+			if os.IsNotExist(err) {
+				stale = true
+				break
+			}
+			return 0, fmt.Errorf("read %s: %w", file.relPath, err)
+		}
+		if !bytes.Equal(actual, file.data) {
+			stale = true
+			break
+		}
 	}
-	if err := writeQueues(root, board); err != nil {
-		return 0, err
+
+	if !stale {
+		return 0, nil
 	}
-	return derivedFilesCount, nil
+
+	for _, file := range files {
+		if err := fsstore.WriteDerivedFile(root, file.relPath, file.data); err != nil {
+			return 0, err
+		}
+	}
+
+	return len(files), nil
+}
+
+type derivedFilePayload struct {
+	relPath string
+	data    []byte
+}
+
+func derivedFilePayloads(board *projectedBoard) ([]derivedFilePayload, error) {
+	files := make([]derivedFilePayload, 0, derivedFilesCount)
+
+	ticketsByStatusPath := filepath.Join("indexes", "tickets_by_status.json")
+	ticketsByStatusData, err := marshalDerivedJSON(buildTicketsByStatusIndex(board), ticketsByStatusPath)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, derivedFilePayload{relPath: ticketsByStatusPath, data: ticketsByStatusData})
+
+	openClaimsPath := filepath.Join("indexes", "open_claims.json")
+	openClaimsData, err := marshalDerivedJSON(buildOpenClaimsIndex(board), openClaimsPath)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, derivedFilePayload{relPath: openClaimsPath, data: openClaimsData})
+
+	agentPicklistPath := filepath.Join("indexes", "agent_picklist.json")
+	agentPicklistData, err := marshalDerivedJSON(buildAgentPicklistIndex(board), agentPicklistPath)
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, derivedFilePayload{relPath: agentPicklistPath, data: agentPicklistData})
+
+	queues := buildQueueContents(board)
+	files = append(files, derivedFilePayload{relPath: filepath.Join("queues", "ready.txt"), data: queues.ready})
+	files = append(files, derivedFilePayload{relPath: filepath.Join("queues", "blocked.txt"), data: queues.blocked})
+	files = append(files, derivedFilePayload{relPath: filepath.Join("queues", "in_progress.txt"), data: queues.inProgress})
+
+	return files, nil
 }
 
 func runShow(root string, ticketID string, stdout io.Writer, stderr io.Writer) error {

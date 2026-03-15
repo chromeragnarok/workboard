@@ -45,10 +45,28 @@ func runReconcile(root string, stdout io.Writer, stderr io.Writer) error {
 		return fmt.Errorf("validation failed")
 	}
 
-	report, err := reconcileClaims(absRoot, time.Now().UTC())
+	now := time.Now().UTC()
+	report, err := reconcileClaims(absRoot, now)
 	if err != nil {
 		return err
 	}
+
+	board, err := projectBoard(absRoot, now)
+	if err != nil {
+		return err
+	}
+	if report.normalizedClaims > 0 {
+		report.rewrittenDerivedFiles, err = writeAllDerivedState(absRoot, board)
+		if err != nil {
+			return err
+		}
+	} else {
+		report.rewrittenDerivedFiles, err = refreshDerivedStateIfStale(absRoot, board)
+		if err != nil {
+			return err
+		}
+	}
+
 	if !report.hasChanges() {
 		fmt.Fprintf(stdout, "board already reconciled at %s\n", absRoot)
 		return nil
@@ -109,20 +127,6 @@ func reconcileClaims(root string, now time.Time) (reconcileReport, error) {
 			report.normalizedClaims++
 		}
 	}
-
-	if report.normalizedClaims == 0 {
-		return report, nil
-	}
-
-	board, err := projectBoard(root, now)
-	if err != nil {
-		return reconcileReport{}, err
-	}
-	rewritten, err := writeAllDerivedState(root, board)
-	if err != nil {
-		return reconcileReport{}, err
-	}
-	report.rewrittenDerivedFiles = rewritten
 
 	return report, nil
 }
