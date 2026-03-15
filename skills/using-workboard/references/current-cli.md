@@ -2,6 +2,12 @@
 
 This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
 
+## Claim-First Workflow
+
+- Broad board discovery can stay unclaimed while you scan queues, indexes, or candidate tickets.
+- Once you choose one ticket for non-trivial attention, claim it before deeper ticket reads, `workboard show`, document inspection, claim or event inspection, investigation, analysis, planning, or review.
+- When that claim is for read-only or non-implementation work, pass explicit `--intent` values such as `investigate` or `review`; omitting intent still records `implement`.
+
 ## Commands
 
 - `workboard help`
@@ -79,6 +85,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
   - Defaults `--type` to `agent`.
   - Defaults `--ttl-minutes` from `project.yaml`.
   - Defaults `--intent` to `implement` when none are provided.
+  - Recommended as soon as a specific ticket becomes the focus, even when the immediate work is investigation or other read-only analysis.
   - Fails when no actor id can be resolved.
   - Writes or replaces the actor claim file and appends a `claim-acquired` event.
 - `workboard event [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`
@@ -111,6 +118,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - `workboard show [path] <ticket-id>`
   - Default path is `.`.
   - Reads canonical ticket, claim, and event files directly and does not require prebuilt indexes.
+  - Recommended after claiming when it is part of ticket-specific investigation rather than broad board triage.
   - Prints a compact summary with dependency status, derived readiness, winning or contested implementation claim state, linked document paths, and recent events.
 - `workboard skill`
   - Takes no positional arguments.
