@@ -12,6 +12,7 @@ Current CLI surface:
 - `workboard index [path]`
 - `workboard init [path]`
 - `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
+- `workboard reconcile [path]`
 - `workboard edit [path] <ticket-id> --depends-on T-0001...`
 - `workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes 45] [--intent implement]...`
 - `workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`
@@ -32,6 +33,7 @@ workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
 workboard index ./example-board
 workboard doctor ./example-board
+workboard reconcile ./example-board
 workboard show ./example-board T-0001
 workboard claim ./example-board T-0001 --actor codex-main
 workboard event ./example-board T-0001 --actor codex-main --kind worklog --summary "Investigated callback mismatch" --payload outcome=partial
@@ -55,7 +57,7 @@ or:
 /absolute/path/to/shared/workboard
 ```
 
-When `.workboard` is present, `workboard doctor`, `workboard index`, `workboard init`, `workboard new`, `workboard edit`, `workboard claim`, `workboard event`, `workboard renew`, `workboard release`, `workboard show`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
+When `.workboard` is present, `workboard doctor`, `workboard index`, `workboard init`, `workboard new`, `workboard reconcile`, `workboard edit`, `workboard claim`, `workboard event`, `workboard renew`, `workboard release`, `workboard show`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
 
 On macOS you can choose either install path:
 
@@ -90,6 +92,15 @@ Installs to `/usr/local/bin/workboard`.
 - returns exit code `1` when findings are present
 - surfaces canonical validation failures, contested active implementation claims, expired active claims, and missing or stale derived files
 - suggests follow-up commands like `workboard validate <path>` and `workboard index <path>`
+
+`workboard reconcile` repairs claim and discovery drift while preserving canonical ticket status. It:
+- validates canonical files first and fails before writing if validation finds problems
+- normalizes expired active claims to `expired`
+- normalizes losing active implementation claims to `superseded` as a file-wide claim status when the claim includes `implement` (including mixed-intent claims such as `implement` plus `review`)
+- rewrites all derived discovery files when claim state changes or derived files are stale or missing
+- prints `board already reconciled at <path>` when canonical claims and derived files are already current
+- prints changed-run summaries with `claims normalized: <n>` and `derived files rewritten: 6`
+- does not edit `ticket.md` status automatically
 
 `workboard show` renders a compact single-ticket summary from canonical files. It surfaces dependency state, readiness, winning vs contested claims, linked ticket documents, and recent events without requiring existing index files.
 
@@ -149,6 +160,13 @@ Installs to `/usr/local/bin/workboard`.
 - rebuilding `ready.txt`, `blocked.txt`, and `in_progress.txt`
 - treating expired claims as inactive for discovery views without mutating canonical claim files
 
+`reconcile` currently supports:
+- validating canonical files before any mutation and failing with detailed validation errors when broken
+- normalizing claim file status from `active` to `expired` or `superseded` when appropriate, where any losing active claim that includes `implement` is superseded as a whole file
+- preserving winning implementation claims and non-expired non-implementation claims
+- rebuilding all derived discovery files when claim or derived state needs repair
+- leaving `ticket.md` status unchanged
+
 `show` currently supports:
 - rendering one ticket's status, priority, readiness, and summary
 - showing dependency status and blocked reasons
@@ -204,6 +222,20 @@ Example output after `doctor` on a healthy board:
 
 ```text
 doctor ok
+```
+
+Example output after `reconcile` on a healthy board:
+
+```text
+board already reconciled at /absolute/path/to/example-board
+```
+
+Example output after `reconcile` when repairs are applied:
+
+```text
+reconciled board at /absolute/path/to/example-board
+claims normalized: 2
+derived files rewritten: 6
 ```
 
 Example output after `renew`:
