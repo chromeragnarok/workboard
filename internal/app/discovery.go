@@ -162,7 +162,11 @@ func refreshDerivedStateIfStale(root string, board *projectedBoard) (int, error)
 			}
 			return 0, fmt.Errorf("read %s: %w", file.relPath, err)
 		}
-		if !bytes.Equal(actual, file.data) {
+		fileStale, err := derivedFilePayloadIsStale(file.relPath, actual, file.data)
+		if err != nil {
+			return 0, fmt.Errorf("compare %s: %w", file.relPath, err)
+		}
+		if fileStale {
 			stale = true
 			break
 		}
@@ -216,6 +220,39 @@ func derivedFilePayloads(board *projectedBoard) ([]derivedFilePayload, error) {
 	files = append(files, derivedFilePayload{relPath: filepath.Join("queues", "in_progress.txt"), data: queues.inProgress})
 
 	return files, nil
+}
+
+func derivedFilePayloadIsStale(relPath string, actual []byte, expected []byte) (bool, error) {
+	if filepath.Ext(relPath) != ".json" {
+		return !bytes.Equal(actual, expected), nil
+	}
+
+	normalizedActual, err := normalizeDerivedJSONForComparison(actual)
+	if err != nil {
+		// Invalid JSON on disk should be treated as stale so reconcile repairs it.
+		return true, nil
+	}
+	normalizedExpected, err := normalizeDerivedJSONForComparison(expected)
+	if err != nil {
+		return false, err
+	}
+
+	return !bytes.Equal(normalizedActual, normalizedExpected), nil
+}
+
+func normalizeDerivedJSONForComparison(data []byte) ([]byte, error) {
+	payload := make(map[string]any)
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, err
+	}
+
+	delete(payload, "generated_at")
+
+	normalized, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return normalized, nil
 }
 
 func runShow(root string, ticketID string, stdout io.Writer, stderr io.Writer) error {
