@@ -55,8 +55,6 @@ func runReconcile(root string, stdout io.Writer, stderr io.Writer) error {
 	}
 
 	fmt.Fprintf(stdout, "reconciled board at %s\n", absRoot)
-	fmt.Fprintf(stdout, "claims normalized: %d\n", report.normalizedClaims)
-	fmt.Fprintf(stdout, "derived files rewritten: %d\n", report.rewrittenDerivedFile)
 	return nil
 }
 
@@ -118,6 +116,10 @@ func reconcileClaims(root string, now time.Time) (reconcileReport, error) {
 	if err != nil {
 		return reconcileReport{}, err
 	}
+	if err := writeTicketsByStatusIndex(root, board); err != nil {
+		return reconcileReport{}, err
+	}
+	report.rewrittenDerivedFile++
 	if err := writeOpenClaimsIndex(root, board); err != nil {
 		return reconcileReport{}, err
 	}

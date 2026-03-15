@@ -806,6 +806,12 @@ func TestRunReconcileSupersedesLosingImplementationClaimAndClearsContestedFlag(t
 	if len(beforeOpenClaims.Claims) != 2 {
 		t.Fatalf("expected two contested open claims before reconcile, got %d", len(beforeOpenClaims.Claims))
 	}
+	var beforeTicketsByStatus ticketsByStatusIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "tickets_by_status.json"), &beforeTicketsByStatus)
+	beforeContested := projectedTicketByID(t, beforeTicketsByStatus.Statuses["in_progress"], "T-0004")
+	if !beforeContested.Contested {
+		t.Fatalf("expected T-0004 to be contested before reconcile")
+	}
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -839,6 +845,13 @@ func TestRunReconcileSupersedesLosingImplementationClaimAndClearsContestedFlag(t
 	}
 	if afterOpenClaims.Claims[0].Contested {
 		t.Fatalf("expected contested flag to clear after superseding losing claim")
+	}
+
+	var afterTicketsByStatus ticketsByStatusIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "tickets_by_status.json"), &afterTicketsByStatus)
+	afterContested := projectedTicketByID(t, afterTicketsByStatus.Statuses["in_progress"], "T-0004")
+	if afterContested.Contested {
+		t.Fatalf("expected contested flag to clear in tickets_by_status.json after reconcile")
 	}
 }
 
