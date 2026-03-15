@@ -40,7 +40,12 @@ func RunWithResolvedVersionAndIO(args []string, stdin io.Reader, stdout io.Write
 
 	switch command.Name {
 	case cli.CommandClaim:
-		if err := runClaim(command.Path, command.TicketID, command.ActorID, command.ActorType, command.TTLMinutes, command.Intents, stdout, stderr); err != nil {
+		actorID, err := resolveActorID(command.ActorID)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if err := runClaim(command.Path, command.TicketID, actorID, command.ActorType, command.TTLMinutes, command.Intents, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -53,7 +58,12 @@ func RunWithResolvedVersionAndIO(args []string, stdin io.Reader, stdout io.Write
 		}
 		return exitCode
 	case cli.CommandEvent:
-		if err := runEvent(command.Path, command.TicketID, command.ActorID, command.ActorType, command.EventKind, command.Summary, command.PayloadEntries, stdout, stderr); err != nil {
+		actorID, err := resolveActorID(command.ActorID)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if err := runEvent(command.Path, command.TicketID, actorID, command.ActorType, command.EventKind, command.Summary, command.PayloadEntries, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -92,13 +102,23 @@ func RunWithResolvedVersionAndIO(args []string, stdin io.Reader, stdout io.Write
 		}
 		return 0
 	case cli.CommandRenew:
-		if err := runRenew(command.Path, command.TicketID, command.ActorID, command.TTLMinutes, stdout, stderr); err != nil {
+		actorID, err := resolveActorID(command.ActorID)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if err := runRenew(command.Path, command.TicketID, actorID, command.TTLMinutes, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		return 0
 	case cli.CommandRelease:
-		if err := runRelease(command.Path, command.TicketID, command.ActorID, stdout, stderr); err != nil {
+		actorID, err := resolveActorID(command.ActorID)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if err := runRelease(command.Path, command.TicketID, actorID, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}

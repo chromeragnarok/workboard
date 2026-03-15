@@ -43,7 +43,7 @@ tickets/T-0001/
 version: 1
 claim_id: claim_01HR1111111111111111111111
 ticket_id: T-0001
-actor_id: codex-main
+actor_id: codex-019cf268
 actor_type: agent
 acquired_at: 2026-03-12T18:21:00Z
 expires_at: 2026-03-12T19:06:00Z
@@ -60,7 +60,7 @@ event_id: evt_01HQ1111111111111111111111
 ticket_id: T-0001
 timestamp: 2026-03-12T18:20:44Z
 actor:
-  id: codex-main
+  id: codex-019cf268
   type: agent
 kind: worklog
 summary: Implemented backend token generation and login endpoint
@@ -71,6 +71,7 @@ payload:
 ## Conflict And Recovery Rules
 
 - Prefer creating new event files for shared activity.
+- Resolved actor ids are canonical once written, whether they came from `--actor`, `WORKBOARD_ACTOR_ID`, or a Codex thread default.
 - One active implementation claim should win.
 - If claims conflict, earliest unexpired claim wins; tie-break by lexical `actor_id`.
 - Keep both claims visible; never silently discard contested data.
