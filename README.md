@@ -230,6 +230,26 @@ That means:
 
 Humans are a secondary audience. They should still be able to browse the folder and understand what is happening.
 
+## Best fit and adoption path
+
+Workboard is best used as an **agent-first execution system** for software work. It is a strong fit for solo builders, very small engineering teams, and code-heavy workflows where the important context should live in plain files next to the work rather than behind a hosted UI.
+
+Workboard-only is usually enough when:
+- most work is implementation work
+- the people involved are mostly engineers or coding agents
+- local-first workflows, portability, and inspectable state matter more than dashboards and notifications
+
+As teams grow, the default path should be hybrid:
+- keep Workboard for engineering execution, claims, specs, plans, results, and append-only work logs
+- add Linear or Jira for roadmap planning, cross-team prioritization, stakeholder visibility, and reporting
+
+Hosted tools usually become primary once coordination overhead is the main problem:
+- multiple non-engineering stakeholders need regular visibility
+- teams need approvals, notifications, dashboards, and portfolio views
+- the bottleneck is no longer "who is implementing this ticket?" but "how do many groups stay aligned?"
+
+For day-to-day coordination, prefer a shared board directory outside the source repository and point to it with `.workboard`. Keep Git focused on source code history rather than using repository commits to transport live claim and event churn.
+
 ## Core design principles
 
 1. **Filesystem is the source of truth**
