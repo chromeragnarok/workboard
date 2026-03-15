@@ -855,6 +855,72 @@ func TestRunReconcileSupersedesLosingImplementationClaimAndClearsContestedFlag(t
 	}
 }
 
+func TestRunReconcileRewritesAllDerivedFilesAndPrintsChangeSummary(t *testing.T) {
+	root := createDiscoveryFixture(t)
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	writeFile(t, filepath.Join(root, "indexes", "tickets_by_status.json"), "{}\n")
+	writeFile(t, filepath.Join(root, "indexes", "open_claims.json"), "{}\n")
+	writeFile(t, filepath.Join(root, "indexes", "agent_picklist.json"), "{}\n")
+	writeFile(t, filepath.Join(root, "queues", "ready.txt"), "STALE_READY\n")
+	writeFile(t, filepath.Join(root, "queues", "blocked.txt"), "STALE_BLOCKED\n")
+	writeFile(t, filepath.Join(root, "queues", "in_progress.txt"), "STALE_IN_PROGRESS\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected reconcile to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	output := stdout.String()
+	if !strings.Contains(output, "reconciled board at "+root) {
+		t.Fatalf("expected reconcile changed output to include board path, got %q", output)
+	}
+	if !strings.Contains(output, "claims normalized: 2") {
+		t.Fatalf("expected normalized claim count in output, got %q", output)
+	}
+	if !strings.Contains(output, "derived files rewritten: 6") {
+		t.Fatalf("expected derived file rewrite count in output, got %q", output)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected reconcile not to write stderr on successful normalization, got %q", stderr.String())
+	}
+
+	var ticketsByStatus ticketsByStatusIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "tickets_by_status.json"), &ticketsByStatus)
+	contestedTicket := projectedTicketByID(t, ticketsByStatus.Statuses["in_progress"], "T-0004")
+	if contestedTicket.Contested {
+		t.Fatalf("expected contested flag to remain cleared after derived refresh")
+	}
+
+	var openClaims openClaimsIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "open_claims.json"), &openClaims)
+	if len(openClaims.Claims) != 1 || openClaims.Claims[0].ActorID != "alpha" {
+		t.Fatalf("expected open_claims to contain only alpha after reconcile, got %#v", openClaims.Claims)
+	}
+
+	var picklist agentPicklistIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "agent_picklist.json"), &picklist)
+	if got, want := readyTicketIDs(picklist.ReadyUnclaimed), []string{"T-0002", "T-0005"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("expected refreshed picklist ready_unclaimed %v, got %v", want, got)
+	}
+
+	readyQueue := mustReadFile(t, filepath.Join(root, "queues", "ready.txt"))
+	if readyQueue != "T-0002\nT-0005\n" {
+		t.Fatalf("expected refreshed ready queue contents, got %q", readyQueue)
+	}
+	blockedQueue := mustReadFile(t, filepath.Join(root, "queues", "blocked.txt"))
+	if blockedQueue != "T-0003\twaiting on dependency T-0002\n" {
+		t.Fatalf("expected refreshed blocked queue contents, got %q", blockedQueue)
+	}
+	inProgressQueue := mustReadFile(t, filepath.Join(root, "queues", "in_progress.txt"))
+	if inProgressQueue != "T-0004\talpha\n" {
+		t.Fatalf("expected refreshed in-progress queue contents, got %q", inProgressQueue)
+	}
+}
+
 func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
