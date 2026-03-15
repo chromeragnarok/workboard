@@ -7,7 +7,7 @@ description: Use when a repository manages work with Workboard, contains a `.wor
 
 ## Overview
 
-Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI for supported operations, but keep canonical file edits explicit, minimal, and recoverable when the current binary does not yet implement a workflow.
+Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI for supported operations, but keep canonical file edits explicit, minimal, and recoverable when the current binary does not yet implement a workflow. Once your work narrows to one specific ticket, claim it before meaningful ticket-level investigation, analysis, review, or other read-only work so parallel threads do not drift into the same ticket.
 
 ## Workflow
 
@@ -27,7 +27,13 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - The current CLI in this repository supports `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
-4. Choose the safest execution path.
+4. Claim before ticket-scoped work.
+   - Broad board discovery can stay unclaimed while you scan queues, indexes, or candidate tickets.
+   - Once you pick a specific ticket for non-trivial attention, claim it before running `workboard show` for that ticket, opening its files, or digging through its claims and events.
+   - Do this even for investigation, root-cause analysis, planning, review, triage, or other read-only work on that ticket.
+   - If the work is not implementation, pass explicit `--intent` values such as `investigate` or `review` instead of relying on the default.
+
+5. Choose the safest execution path.
    - Use the CLI for `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read or edit canonical ticket files directly for ticket content, plans, specs, results, or workflows that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
@@ -36,6 +42,8 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
 
 - Filesystem state is canonical; indexes and queues are derived.
 - Keep `ticket.md` compact and agent-readable.
+- Claim a ticket before ticket-specific investigation, analysis, planning, review, or other non-trivial read-only work; do not wait until you are ready to edit files.
+- Only stay unclaimed while doing board-wide discovery or deciding which ticket to take.
 - Track ticket dependencies in `ticket.md` frontmatter, not only in prose inside `spec.md` or `plan.md`.
 - Prefer `workboard new ... --depends-on ...` and `workboard edit ... --depends-on ...` for dependency updates when the CLI is available.
 - Prefer new event files over repeated shared-file edits.
@@ -115,6 +123,10 @@ Expect:
 - the actor's claim file to be created or replaced under `tickets/<id>/claims/`
 - a `claim-acquired` event to be appended under `tickets/<id>/events/`
 - the command to fail if no actor id can be resolved or the ticket does not exist
+
+Use it:
+- as soon as you decide a specific ticket is the one you are going to investigate or work on, even if the next step is read-only
+- with explicit non-implementation intents such as `investigate` or `review` when you want the claim to reflect analysis or review work instead of coding
 
 Current defaults:
 - path `.`
@@ -204,6 +216,8 @@ Expect:
 - active claim visibility, including winning and contested implementation claims
 - linked `ticket.md`, `spec.md`, `plan.md`, and `result.md` paths
 - recent events without requiring existing index files
+
+Use this unclaimed only for quick routing. If you already know this is the ticket you are settling into, claim it first and then inspect it.
 
 ### Install the bundled Workboard skill
 
