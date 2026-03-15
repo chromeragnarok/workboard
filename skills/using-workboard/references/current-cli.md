@@ -1,6 +1,6 @@
 # Current CLI
 
-This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`. Verify a newer binary before using other verbs.
+This repository's current CLI surface is `help`, `doctor`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`. Verify a newer binary before using other verbs.
 
 ## Commands
 
@@ -8,6 +8,14 @@ This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`,
   - Takes no positional arguments.
   - Prints the top-level usage line plus the available command list.
   - Returns exit code `0`.
+- `workboard doctor [path]`
+  - Default path is `.`.
+  - Resolves `.workboard` redirects the same way as the other commands.
+  - Stays read-only: it does not mutate canonical files, claims, events, indexes, or queues.
+  - Prints `doctor ok` when the board is healthy.
+  - Returns exit code `1` when findings are present and exit code `2` for invalid usage.
+  - Reports canonical validation failures, contested active implementation claims, expired active claims, and missing or stale derived files.
+  - Suggests next commands such as `workboard validate <path>` and `workboard index <path>`.
 - `workboard index [path]`
   - Default path is `.`.
   - Rebuilds derived discovery files from canonical tickets, claims, and events.
@@ -121,5 +129,4 @@ This repository's current CLI surface is `help`, `index`, `init`, `new`, `edit`,
 
 ## Not Implemented Here Today
 
-- `doctor`
 - `reconcile`

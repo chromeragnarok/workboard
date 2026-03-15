@@ -24,12 +24,12 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports `help`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
-   - Do not claim `doctor` or `reconcile` exist unless you verified a newer build.
+   - The current CLI in this repository supports `help`, `doctor`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - Do not claim `reconcile` exists unless you verified a newer build.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
 4. Choose the safest execution path.
-   - Use the CLI for `help`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - Use the CLI for `help`, `doctor`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read or edit canonical ticket files directly for ticket content, plans, specs, results, or workflows that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
@@ -157,6 +157,16 @@ Expect:
 - regeneration of `indexes/agent_picklist.json`
 - regeneration of `queues/ready.txt`, `queues/blocked.txt`, and `queues/in_progress.txt`
 - expired claims to be treated as inactive in derived discovery views without mutating canonical files
+
+### Diagnose board health
+
+Run `workboard doctor [path]`.
+
+Expect:
+- read-only diagnosis of canonical and derived board health
+- `doctor ok` when no findings are present
+- non-zero exit code when findings are present
+- suggestions such as `workboard validate <path>` or `workboard index <path>` when repairs are needed
 
 ### Show one ticket
 
