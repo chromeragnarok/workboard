@@ -921,6 +921,47 @@ func TestRunReconcileRewritesAllDerivedFilesAndPrintsChangeSummary(t *testing.T)
 	}
 }
 
+func TestRunReconcileRefreshesStaleDerivedStateWithoutClaimChanges(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Derived-only target"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	writeFile(t, filepath.Join(root, "indexes", "agent_picklist.json"), "{}\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected reconcile to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	output := stdout.String()
+	if !strings.Contains(output, "reconciled board at "+root) {
+		t.Fatalf("expected changed reconcile output to include board path, got %q", output)
+	}
+	if !strings.Contains(output, "claims normalized: 0") {
+		t.Fatalf("expected zero normalized claims in output, got %q", output)
+	}
+	if !strings.Contains(output, "derived files rewritten: 6") {
+		t.Fatalf("expected full derived rewrite count in output, got %q", output)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected reconcile not to write stderr on stale-derived refresh, got %q", stderr.String())
+	}
+
+	var picklist agentPicklistIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "agent_picklist.json"), &picklist)
+	if got, want := readyTicketIDs(picklist.ReadyUnclaimed), []string{"T-0001"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("expected refreshed picklist ready_unclaimed %v, got %v", want, got)
+	}
+}
+
 func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
