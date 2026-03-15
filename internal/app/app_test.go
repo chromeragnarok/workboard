@@ -424,7 +424,7 @@ func TestHelpPrintsAvailableCommands(t *testing.T) {
 		t.Fatalf("expected help not to write stderr, got %q", stderr.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
+	for _, command := range []string{"claim", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stdout.String(), command) {
 			t.Fatalf("expected help output to list %q, got %q", command, stdout.String())
 		}
@@ -458,7 +458,7 @@ func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 		t.Fatalf("expected missing command usage not to write stdout, got %q", stdout.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
+	for _, command := range []string{"claim", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stderr.String(), command) {
 			t.Fatalf("expected usage output to list %q, got %q", command, stderr.String())
 		}
@@ -1057,6 +1057,292 @@ func TestRunSkillFailsWhenPromptRequiresInteractiveStdin(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "interactive stdin is required") {
 		t.Fatalf("expected non-interactive error, got %q", stderr.String())
+	}
+}
+
+func TestRunEventAppendsEventWithExplicitTypeAndPayloads(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Evented ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"event", root, "T-0001",
+		"--actor", "codex-main",
+		"--type", "agent",
+		"--kind", "worklog",
+		"--summary", "Investigated parser behavior",
+		"--payload", "outcome=partial",
+		"--payload", "next_step=add-tests",
+	}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected event to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "T-0001") || !strings.Contains(stdout.String(), "codex-main") {
+		t.Fatalf("expected concise event success output mentioning ticket and actor, got %q", stdout.String())
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one event file, got %d", len(eventPaths))
+	}
+
+	event := mustParseEvent(t, eventPaths[0])
+	if event.Version != 1 {
+		t.Fatalf("expected event version 1, got %d", event.Version)
+	}
+	if event.TicketID != "T-0001" {
+		t.Fatalf("expected ticket id T-0001, got %q", event.TicketID)
+	}
+	if event.Actor.ID != "codex-main" {
+		t.Fatalf("expected actor id codex-main, got %q", event.Actor.ID)
+	}
+	if event.Actor.Type != "agent" {
+		t.Fatalf("expected actor type agent, got %q", event.Actor.Type)
+	}
+	if event.Kind != "worklog" {
+		t.Fatalf("expected kind worklog, got %q", event.Kind)
+	}
+	if event.Summary != "Investigated parser behavior" {
+		t.Fatalf("expected summary to be preserved, got %q", event.Summary)
+	}
+
+	outcome, ok := event.Payload["outcome"].(string)
+	if !ok || outcome != "partial" {
+		t.Fatalf("expected payload outcome=partial, got %#v", event.Payload["outcome"])
+	}
+	nextStep, ok := event.Payload["next_step"].(string)
+	if !ok || nextStep != "add-tests" {
+		t.Fatalf("expected payload next_step=add-tests, got %#v", event.Payload["next_step"])
+	}
+}
+
+func TestRunEventUsesRedirectedWorkboardRoot(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	if code := app.Run([]string{"init", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", boardRoot, "Redirected event ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"event", projectRoot, "T-0001",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Recorded through redirect",
+		"--payload", "outcome=ok",
+	}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected redirected event to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(boardRoot, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one event file in redirected board, got %d", len(eventPaths))
+	}
+	if _, err := os.Stat(filepath.Join(projectRoot, "tickets")); !os.IsNotExist(err) {
+		t.Fatalf("expected project root to remain non-board directory, stat err=%v", err)
+	}
+}
+
+func TestRunEventDefaultsActorTypeToAgent(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Evented ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	exitCode := app.Run([]string{
+		"event", root, "T-0001",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Default actor type test",
+		"--payload", "outcome=ok",
+	}, &bytes.Buffer{}, &bytes.Buffer{})
+	if exitCode != 0 {
+		t.Fatalf("expected event to succeed, got exit code %d", exitCode)
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one event file, got %d", len(eventPaths))
+	}
+	event := mustParseEvent(t, eventPaths[0])
+	if event.Actor.Type != "agent" {
+		t.Fatalf("expected default actor type agent, got %q", event.Actor.Type)
+	}
+}
+
+func TestRunEventAcceptsEmptyPayloadValues(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Evented ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	exitCode := app.Run([]string{
+		"event", root, "T-0001",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Empty payload value test",
+		"--payload", "note=",
+	}, &bytes.Buffer{}, &bytes.Buffer{})
+	if exitCode != 0 {
+		t.Fatalf("expected event with empty payload value to succeed, got exit code %d", exitCode)
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one event file, got %d", len(eventPaths))
+	}
+	event := mustParseEvent(t, eventPaths[0])
+	note, ok := event.Payload["note"].(string)
+	if !ok || note != "" {
+		t.Fatalf("expected payload note to be empty string, got %#v", event.Payload["note"])
+	}
+}
+
+func TestRunEventRejectsDuplicatePayloadKeysWithoutWrites(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Evented ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"event", root, "T-0001",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Duplicate payload key test",
+		"--payload", "outcome=partial",
+		"--payload", "outcome=done",
+	}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected duplicate payload keys to fail with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 0 {
+		t.Fatalf("expected no event files to be written, got %d", len(eventPaths))
+	}
+}
+
+func TestRunEventRejectsWhitespaceNormalizedDuplicatePayloadKeysWithoutWrites(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Evented ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"event", root, "T-0001",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Duplicate payload key normalization test",
+		"--payload", "owner =alice",
+		"--payload", "owner=bob",
+	}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected normalized duplicate payload keys to fail with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), `duplicate payload key "owner"`) {
+		t.Fatalf("expected duplicate payload key error, got %q", stderr.String())
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 0 {
+		t.Fatalf("expected no event files to be written, got %d", len(eventPaths))
+	}
+}
+
+func TestRunEventRejectsMissingTicketWithoutWrites(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Existing ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"event", root, "T-0002",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Missing ticket test",
+		"--payload", "outcome=none",
+	}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected missing ticket to fail with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 0 {
+		t.Fatalf("expected no event files on existing tickets, got %d", len(eventPaths))
+	}
+	if _, err := os.Stat(filepath.Join(root, "tickets", "T-0002")); !os.IsNotExist(err) {
+		t.Fatalf("expected missing ticket path to remain absent, stat err=%v", err)
+	}
+}
+
+func TestRunEventOutputValidates(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Evented ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"event", root, "T-0001",
+		"--actor", "codex-main",
+		"--kind", "worklog",
+		"--summary", "Validation test",
+		"--payload", "outcome=ok",
+	}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected event to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	var validateStdout bytes.Buffer
+	var validateStderr bytes.Buffer
+	validateCode := app.Run([]string{"validate", root}, &validateStdout, &validateStderr)
+	if validateCode != 0 {
+		t.Fatalf("expected validate to accept event output, got exit code %d stderr=%q", validateCode, validateStderr.String())
 	}
 }
 

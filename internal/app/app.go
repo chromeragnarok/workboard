@@ -36,6 +36,12 @@ func RunWithIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Write
 			return 1
 		}
 		return 0
+	case cli.CommandEvent:
+		if err := runEvent(command.Path, command.TicketID, command.ActorID, command.ActorType, command.EventKind, command.Summary, command.PayloadEntries, stdout, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case cli.CommandInit:
 		if err := runInit(command.Path, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
