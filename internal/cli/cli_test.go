@@ -339,7 +339,7 @@ func TestParseEventReturnsEventUsageForInvalidPayload(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected parse to fail when payload is invalid")
 	}
-	if !strings.Contains(err.Error(), "usage: workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...") {
+	if !strings.Contains(err.Error(), "usage: workboard event [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...") {
 		t.Fatalf("expected event usage output, got %q", err.Error())
 	}
 }
@@ -407,13 +407,17 @@ func TestParseEventDefaultsPathAndTypeForAppDefaulting(t *testing.T) {
 	}
 }
 
-func TestParseEventRejectsMissingActor(t *testing.T) {
-	if _, err := Parse([]string{
+func TestParseEventAllowsMissingActorForRuntimeResolution(t *testing.T) {
+	command, err := Parse([]string{
 		"event", "T-0006",
 		"--kind", "worklog",
 		"--summary", "Investigated parser behavior",
-	}); err == nil {
-		t.Fatalf("expected parse to fail when actor is missing")
+	})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+	if command.ActorID != "" {
+		t.Fatalf("expected actor id to be resolved later, got %q", command.ActorID)
 	}
 }
 
@@ -594,9 +598,13 @@ func TestParseRenewAcceptsPathAndTTL(t *testing.T) {
 	}
 }
 
-func TestParseClaimRejectsMissingActor(t *testing.T) {
-	if _, err := Parse([]string{"claim", "T-0001"}); err == nil {
-		t.Fatalf("expected parse to fail when actor is missing")
+func TestParseClaimAllowsMissingActorForRuntimeResolution(t *testing.T) {
+	command, err := Parse([]string{"claim", "T-0001"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+	if command.ActorID != "" {
+		t.Fatalf("expected actor id to be resolved later, got %q", command.ActorID)
 	}
 }
 
@@ -606,15 +614,23 @@ func TestParseClaimRejectsInvalidTTLMinutes(t *testing.T) {
 	}
 }
 
-func TestParseReleaseRejectsMissingActor(t *testing.T) {
-	if _, err := Parse([]string{"release", "T-0001"}); err == nil {
-		t.Fatalf("expected parse to fail when actor is missing")
+func TestParseReleaseAllowsMissingActorForRuntimeResolution(t *testing.T) {
+	command, err := Parse([]string{"release", "T-0001"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+	if command.ActorID != "" {
+		t.Fatalf("expected actor id to be resolved later, got %q", command.ActorID)
 	}
 }
 
-func TestParseRenewRejectsMissingActor(t *testing.T) {
-	if _, err := Parse([]string{"renew", "T-0001"}); err == nil {
-		t.Fatalf("expected parse to fail when actor is missing")
+func TestParseRenewAllowsMissingActorForRuntimeResolution(t *testing.T) {
+	command, err := Parse([]string{"renew", "T-0001"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+	if command.ActorID != "" {
+		t.Fatalf("expected actor id to be resolved later, got %q", command.ActorID)
 	}
 }
 

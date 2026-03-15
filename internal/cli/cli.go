@@ -224,7 +224,7 @@ func parseClaimCommand(args []string) (Command, error) {
 		return Command{}, claimUsageError()
 	}
 
-	if strings.TrimSpace(command.TicketID) == "" || strings.TrimSpace(command.ActorID) == "" {
+	if strings.TrimSpace(command.TicketID) == "" {
 		return Command{}, claimUsageError()
 	}
 
@@ -321,7 +321,6 @@ func parseEventCommand(args []string) (Command, error) {
 	}
 
 	if strings.TrimSpace(command.TicketID) == "" ||
-		strings.TrimSpace(command.ActorID) == "" ||
 		strings.TrimSpace(command.EventKind) == "" ||
 		strings.TrimSpace(command.Summary) == "" {
 		return Command{}, eventUsageError()
@@ -361,7 +360,7 @@ func parseReleaseCommand(args []string) (Command, error) {
 		return Command{}, releaseUsageError()
 	}
 
-	if strings.TrimSpace(command.TicketID) == "" || strings.TrimSpace(command.ActorID) == "" {
+	if strings.TrimSpace(command.TicketID) == "" {
 		return Command{}, releaseUsageError()
 	}
 
@@ -409,7 +408,7 @@ func parseRenewCommand(args []string) (Command, error) {
 		return Command{}, renewUsageError()
 	}
 
-	if strings.TrimSpace(command.TicketID) == "" || strings.TrimSpace(command.ActorID) == "" {
+	if strings.TrimSpace(command.TicketID) == "" {
 		return Command{}, renewUsageError()
 	}
 
@@ -505,7 +504,7 @@ func editUsageError() error {
 }
 
 func claimUsageError() error {
-	return fmt.Errorf("usage: workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]")
+	return fmt.Errorf("usage: workboard claim [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]")
 }
 
 func doctorUsageError() error {
@@ -517,15 +516,15 @@ func reconcileUsageError() error {
 }
 
 func eventUsageError() error {
-	return fmt.Errorf("usage: workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...")
+	return fmt.Errorf("usage: workboard event [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...")
 }
 
 func renewUsageError() error {
-	return fmt.Errorf("usage: workboard renew [path] <ticket-id> --actor <actor-id> [--ttl-minutes <minutes>]")
+	return fmt.Errorf("usage: workboard renew [path] <ticket-id> [--actor <actor-id>] [--ttl-minutes <minutes>]")
 }
 
 func releaseUsageError() error {
-	return fmt.Errorf("usage: workboard release [path] <ticket-id> --actor <actor-id>")
+	return fmt.Errorf("usage: workboard release [path] <ticket-id> [--actor <actor-id>]")
 }
 
 func skillUsageError() error {
