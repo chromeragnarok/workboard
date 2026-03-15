@@ -127,6 +127,31 @@ func TestParseIndexAcceptsExplicitPath(t *testing.T) {
 	}
 }
 
+func TestParseDoctorDefaultsPathToCurrentDirectory(t *testing.T) {
+	command, err := Parse([]string{"doctor"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != CommandDoctor {
+		t.Fatalf("expected command name %q, got %q", CommandDoctor, command.Name)
+	}
+	if command.Path != "." {
+		t.Fatalf("expected default path '.', got %q", command.Path)
+	}
+}
+
+func TestParseDoctorAcceptsExplicitPath(t *testing.T) {
+	command, err := Parse([]string{"doctor", "./example-board"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Path != "./example-board" {
+		t.Fatalf("expected provided path to be preserved, got %q", command.Path)
+	}
+}
+
 func TestParseShowDefaultsPathToCurrentDirectory(t *testing.T) {
 	command, err := Parse([]string{"show", "T-0003"})
 	if err != nil {
@@ -218,11 +243,20 @@ func TestParseHelpRejectsExtraArguments(t *testing.T) {
 
 func TestHelpTextListsEventCommand(t *testing.T) {
 	help := HelpText()
-	if !strings.Contains(help, "<claim|edit|event|help|index|init|new|renew|release|show|skill|validate>") {
-		t.Fatalf("expected help usage to include event command, got %q", help)
+	if !strings.Contains(help, "<claim|doctor|edit|event|help|index|init|new|renew|release|show|skill|validate>") {
+		t.Fatalf("expected help usage to include doctor command, got %q", help)
+	}
+	if !strings.Contains(help, "  doctor    inspect board health without mutating files") {
+		t.Fatalf("expected help command list to include doctor description, got %q", help)
 	}
 	if !strings.Contains(help, "  event     append an event to a ticket") {
 		t.Fatalf("expected help command list to include event description, got %q", help)
+	}
+}
+
+func TestParseDoctorRejectsExtraArguments(t *testing.T) {
+	if _, err := Parse([]string{"doctor", "./example-board", "extra"}); err == nil {
+		t.Fatalf("expected parse to fail when extra args are provided")
 	}
 }
 

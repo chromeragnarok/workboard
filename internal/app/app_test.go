@@ -424,7 +424,7 @@ func TestHelpPrintsAvailableCommands(t *testing.T) {
 		t.Fatalf("expected help not to write stderr, got %q", stderr.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
+	for _, command := range []string{"claim", "doctor", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stdout.String(), command) {
 			t.Fatalf("expected help output to list %q, got %q", command, stdout.String())
 		}
@@ -445,6 +445,192 @@ func TestHelpPrintsRenewCommand(t *testing.T) {
 	}
 }
 
+func TestRunDoctorPrintsOkForHealthyIndexedBoard(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"doctor", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected doctor to succeed for healthy board, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "doctor ok" {
+		t.Fatalf("expected doctor ok output, got %q", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected doctor not to write stderr for healthy board, got %q", stderr.String())
+	}
+}
+
+func TestRunDoctorReportsCanonicalValidationProblems(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Broken doctor target"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"), "status: backlog", "status: no_such_status")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"doctor", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected doctor to report findings with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	if !strings.Contains(output, "doctor found") {
+		t.Fatalf("expected findings header, got %q", output)
+	}
+	if !strings.Contains(output, "error") {
+		t.Fatalf("expected canonical problems to be rendered as errors, got %q", output)
+	}
+	if !strings.Contains(output, filepath.Join("tickets", "T-0001", "ticket.md")) {
+		t.Fatalf("expected output to mention the broken ticket path, got %q", output)
+	}
+	if !strings.Contains(output, "workboard validate "+root) {
+		t.Fatalf("expected validate follow-up suggestion, got %q", output)
+	}
+}
+
+func TestRunDoctorUsesWorkboardRedirect(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	if code := app.Run([]string{"init", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"doctor", projectRoot}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected redirected doctor to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if strings.TrimSpace(stdout.String()) != "doctor ok" {
+		t.Fatalf("expected redirected doctor ok output, got %q", stdout.String())
+	}
+	if _, err := os.Stat(filepath.Join(projectRoot, "tickets")); !os.IsNotExist(err) {
+		t.Fatalf("expected project root to remain non-board directory, stat err=%v", err)
+	}
+}
+
+func TestRunDoctorReportsClaimHealthFindings(t *testing.T) {
+	root := createDiscoveryFixture(t)
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"doctor", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected doctor to report claim-health findings with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	if !strings.Contains(output, "T-0004") || !strings.Contains(output, "contested") {
+		t.Fatalf("expected contested claim finding for T-0004, got %q", output)
+	}
+	if !strings.Contains(output, "T-0005") || !strings.Contains(output, "expired") {
+		t.Fatalf("expected expired active claim finding for T-0005, got %q", output)
+	}
+	if !strings.Contains(output, filepath.Join("tickets", "T-0004", "claims")) {
+		t.Fatalf("expected claim inspection guidance in output, got %q", output)
+	}
+}
+
+func TestRunDoctorReportsMissingDerivedFiles(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Derived target"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+	if err := os.Remove(filepath.Join(root, "queues", "ready.txt")); err != nil {
+		t.Fatalf("remove derived file: %v", err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"doctor", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected doctor to report missing derived file with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	if !strings.Contains(output, "warning") {
+		t.Fatalf("expected missing derived file to be a warning, got %q", output)
+	}
+	if !strings.Contains(output, filepath.Join("queues", "ready.txt")) {
+		t.Fatalf("expected missing derived path in output, got %q", output)
+	}
+	if !strings.Contains(output, "workboard index "+root) {
+		t.Fatalf("expected index follow-up suggestion, got %q", output)
+	}
+}
+
+func TestRunDoctorReportsStaleDerivedFiles(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Derived target"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+	writeFile(t, filepath.Join(root, "queues", "ready.txt"), "T-9999\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"doctor", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected doctor to report stale derived file with exit code 1, got %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	if !strings.Contains(output, "warning") {
+		t.Fatalf("expected stale derived file to be a warning, got %q", output)
+	}
+	if !strings.Contains(output, filepath.Join("queues", "ready.txt")) {
+		t.Fatalf("expected stale derived path in output, got %q", output)
+	}
+	if !strings.Contains(output, "stale") {
+		t.Fatalf("expected stale derived wording in output, got %q", output)
+	}
+	if !strings.Contains(output, "workboard index "+root) {
+		t.Fatalf("expected index follow-up suggestion, got %q", output)
+	}
+}
+
 func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -458,7 +644,7 @@ func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 		t.Fatalf("expected missing command usage not to write stdout, got %q", stdout.String())
 	}
 
-	for _, command := range []string{"claim", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
+	for _, command := range []string{"claim", "doctor", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stderr.String(), command) {
 			t.Fatalf("expected usage output to list %q, got %q", command, stderr.String())
 		}

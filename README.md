@@ -8,6 +8,7 @@ This project should be implemented in **Go** and designed to run on **macOS, Win
 
 Current CLI surface:
 - `workboard help`
+- `workboard doctor [path]`
 - `workboard index [path]`
 - `workboard init [path]`
 - `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
@@ -30,6 +31,7 @@ workboard skill
 workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
 workboard index ./example-board
+workboard doctor ./example-board
 workboard show ./example-board T-0001
 workboard claim ./example-board T-0001 --actor codex-main
 workboard event ./example-board T-0001 --actor codex-main --kind worklog --summary "Investigated callback mismatch" --payload outcome=partial
@@ -53,7 +55,7 @@ or:
 /absolute/path/to/shared/workboard
 ```
 
-When `.workboard` is present, `workboard index`, `workboard init`, `workboard new`, `workboard edit`, `workboard claim`, `workboard event`, `workboard renew`, `workboard release`, `workboard show`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
+When `.workboard` is present, `workboard doctor`, `workboard index`, `workboard init`, `workboard new`, `workboard edit`, `workboard claim`, `workboard event`, `workboard renew`, `workboard release`, `workboard show`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
 
 On macOS you can choose either install path:
 
@@ -82,6 +84,12 @@ Installs to `/usr/local/bin/workboard`.
 - `queues/ready.txt`
 - `queues/blocked.txt`
 - `queues/in_progress.txt`
+
+`workboard doctor` inspects canonical protocol health plus operational board health without mutating files. It:
+- prints `doctor ok` for a healthy indexed board
+- returns exit code `1` when findings are present
+- surfaces canonical validation failures, contested active implementation claims, expired active claims, and missing or stale derived files
+- suggests follow-up commands like `workboard validate <path>` and `workboard index <path>`
 
 `workboard show` renders a compact single-ticket summary from canonical files. It surfaces dependency state, readiness, winning vs contested claims, linked ticket documents, and recent events without requiring existing index files.
 
@@ -156,6 +164,13 @@ Installs to `/usr/local/bin/workboard`.
 - ticket `spec` / `plan` / `result` references
 - claim and event timestamp validity
 
+`doctor` checks:
+- canonical validation failures through the same underlying validation path
+- contested active implementation claims
+- expired claims still marked `active`
+- missing derived files under `indexes/` and `queues/`
+- stale derived files whose on-disk contents differ from the regenerated projection
+
 Dependency rules:
 - every `--depends-on` ticket must already exist
 - `workboard new` and `workboard edit` reject dependency cycles
@@ -183,6 +198,12 @@ Example output after `index`:
 
 ```text
 rebuilt discovery indexes at /absolute/path/to/example-board
+```
+
+Example output after `doctor` on a healthy board:
+
+```text
+doctor ok
 ```
 
 Example output after `renew`:
@@ -481,7 +502,7 @@ Minimum deliverables:
 - index generation
 - queue generation
 - validation
-- doctor/reconcile command
+- doctor and reconcile commands
 
 ## Out of scope for the first pass
 
