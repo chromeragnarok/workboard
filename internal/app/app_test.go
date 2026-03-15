@@ -445,6 +445,48 @@ func TestHelpPrintsRenewCommand(t *testing.T) {
 	}
 }
 
+func TestHelpPrintsResolvedVersion(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.RunWithResolvedVersion([]string{"help"}, &stdout, &stderr, "workboard v1.2.3")
+	if exitCode != 0 {
+		t.Fatalf("expected help to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if !strings.HasPrefix(stdout.String(), "workboard v1.2.3\n\nusage: workboard") {
+		t.Fatalf("expected help to start with resolved version, got %q", stdout.String())
+	}
+}
+
+func TestVersionPrintsResolvedVersion(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.RunWithResolvedVersion([]string{"version"}, &stdout, &stderr, "workboard v1.2.3")
+	if exitCode != 0 {
+		t.Fatalf("expected version to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if strings.TrimSpace(stdout.String()) != "workboard v1.2.3" {
+		t.Fatalf("expected version output to match resolved version, got %q", stdout.String())
+	}
+}
+
+func TestVersionAliasPrintsResolvedVersion(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	exitCode := app.RunWithResolvedVersion([]string{"--version"}, &stdout, &stderr, "workboard v1.2.3")
+	if exitCode != 0 {
+		t.Fatalf("expected --version to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	if strings.TrimSpace(stdout.String()) != "workboard v1.2.3" {
+		t.Fatalf("expected alias output to match resolved version, got %q", stdout.String())
+	}
+}
+
 func TestRunDoctorPrintsOkForHealthyIndexedBoard(t *testing.T) {
 	root := t.TempDir()
 	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {

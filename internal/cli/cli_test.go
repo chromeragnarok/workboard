@@ -269,10 +269,38 @@ func TestParseHelpRejectsExtraArguments(t *testing.T) {
 	}
 }
 
+func TestParseVersionAcceptsNoArguments(t *testing.T) {
+	command, err := Parse([]string{"version"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != CommandVersion {
+		t.Fatalf("expected command name %q, got %q", CommandVersion, command.Name)
+	}
+}
+
+func TestParseVersionAliasAcceptsDashDashVersion(t *testing.T) {
+	command, err := Parse([]string{"--version"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != CommandVersion {
+		t.Fatalf("expected command name %q, got %q", CommandVersion, command.Name)
+	}
+}
+
+func TestParseVersionRejectsExtraArguments(t *testing.T) {
+	if _, err := Parse([]string{"version", "extra"}); err == nil {
+		t.Fatalf("expected parse to fail when extra args are provided")
+	}
+}
+
 func TestHelpTextListsEventCommand(t *testing.T) {
 	help := HelpText()
-	if !strings.Contains(help, "<claim|doctor|edit|event|help|index|init|new|reconcile|renew|release|show|skill|validate>") {
-		t.Fatalf("expected help usage to include reconcile command, got %q", help)
+	if !strings.Contains(help, "<claim|doctor|edit|event|help|index|init|new|reconcile|renew|release|show|skill|validate|version>") {
+		t.Fatalf("expected help usage to include version command, got %q", help)
 	}
 	if !strings.Contains(help, "  doctor    inspect board health without mutating files") {
 		t.Fatalf("expected help command list to include doctor description, got %q", help)
@@ -282,6 +310,9 @@ func TestHelpTextListsEventCommand(t *testing.T) {
 	}
 	if !strings.Contains(help, "  event     append an event to a ticket") {
 		t.Fatalf("expected help command list to include event description, got %q", help)
+	}
+	if !strings.Contains(help, "  version   show build version") {
+		t.Fatalf("expected help command list to include version description, got %q", help)
 	}
 }
 

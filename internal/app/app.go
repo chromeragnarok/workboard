@@ -16,13 +16,22 @@ import (
 	"github.com/chromeragnarok/workboard/internal/parser"
 	workboardtemplates "github.com/chromeragnarok/workboard/internal/templates"
 	"github.com/chromeragnarok/workboard/internal/validate"
+	workboardversion "github.com/chromeragnarok/workboard/internal/version"
 )
 
 func Run(args []string, stdout io.Writer, stderr io.Writer) int {
-	return RunWithIO(args, os.Stdin, stdout, stderr)
+	return RunWithResolvedVersionAndIO(args, os.Stdin, stdout, stderr, workboardversion.Current())
 }
 
 func RunWithIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
+	return RunWithResolvedVersionAndIO(args, stdin, stdout, stderr, workboardversion.Current())
+}
+
+func RunWithResolvedVersion(args []string, stdout io.Writer, stderr io.Writer, resolvedVersion string) int {
+	return RunWithResolvedVersionAndIO(args, os.Stdin, stdout, stderr, resolvedVersion)
+}
+
+func RunWithResolvedVersionAndIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Writer, resolvedVersion string) int {
 	command, err := cli.Parse(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -62,7 +71,7 @@ func RunWithIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Write
 		}
 		return 0
 	case cli.CommandHelp:
-		fmt.Fprintln(stdout, cli.HelpText())
+		printHelp(stdout, resolvedVersion)
 		return 0
 	case cli.CommandIndex:
 		if err := runIndex(command.Path, stdout, stderr); err != nil {
@@ -111,10 +120,19 @@ func RunWithIO(args []string, stdin io.Reader, stdout io.Writer, stderr io.Write
 			return 1
 		}
 		return 0
+	case cli.CommandVersion:
+		fmt.Fprintln(stdout, resolvedVersion)
+		return 0
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n", command.Name)
 		return 2
 	}
+}
+
+func printHelp(stdout io.Writer, resolvedVersion string) {
+	fmt.Fprintln(stdout, resolvedVersion)
+	fmt.Fprintln(stdout)
+	fmt.Fprintln(stdout, cli.HelpText())
 }
 
 func runInit(root string, stdout io.Writer, stderr io.Writer) error {
