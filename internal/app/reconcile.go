@@ -18,8 +18,6 @@ func (report reconcileReport) hasChanges() bool {
 }
 
 func runReconcile(root string, stdout io.Writer, stderr io.Writer) error {
-	_ = stderr
-
 	absRoot, err := resolveBoardRoot(root)
 	if err != nil {
 		return err
@@ -36,7 +34,10 @@ func runReconcile(root string, stdout io.Writer, stderr io.Writer) error {
 			}
 			return problems[i].Path < problems[j].Path
 		})
-		return fmt.Errorf("reconcile blocked: canonical validation failed (%d issue(s))", len(problems))
+		for _, problem := range problems {
+			fmt.Fprintf(stderr, "%s: %s\n", problem.Path, problem.Message)
+		}
+		return fmt.Errorf("validation failed")
 	}
 
 	report := reconcileReport{}

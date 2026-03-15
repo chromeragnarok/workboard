@@ -684,6 +684,9 @@ func TestRunReconcileStopsWhenCanonicalValidationFailsWithoutMutatingFiles(t *te
 	if exitCode != 1 {
 		t.Fatalf("expected reconcile to fail for canonical validation problems, got exit code %d stderr=%q", exitCode, stderr.String())
 	}
+	if !strings.Contains(stderr.String(), filepath.Join("tickets", "T-0001", "ticket.md")) || !strings.Contains(stderr.String(), "unknown status") {
+		t.Fatalf("expected reconcile validation failure to include actionable file and problem details, got %q", stderr.String())
+	}
 
 	afterClaim := mustReadFile(t, claimPath)
 	afterDerived := mustReadFile(t, derivedPath)
