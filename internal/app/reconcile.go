@@ -3,8 +3,13 @@ package app
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
+	"strings"
+	"time"
 
+	"github.com/chromeragnarok/workboard/internal/fsstore"
+	"github.com/chromeragnarok/workboard/internal/parser"
 	"github.com/chromeragnarok/workboard/internal/validate"
 )
 
@@ -40,12 +45,83 @@ func runReconcile(root string, stdout io.Writer, stderr io.Writer) error {
 		return fmt.Errorf("validation failed")
 	}
 
-	report := reconcileReport{}
+	report, err := reconcileClaims(absRoot, time.Now().UTC())
+	if err != nil {
+		return err
+	}
 	if !report.hasChanges() {
 		fmt.Fprintf(stdout, "board already reconciled at %s\n", absRoot)
 		return nil
 	}
 
 	fmt.Fprintf(stdout, "reconciled board at %s\n", absRoot)
+	fmt.Fprintf(stdout, "claims normalized: %d\n", report.normalizedClaims)
+	fmt.Fprintf(stdout, "derived files rewritten: %d\n", report.rewrittenDerivedFile)
 	return nil
+}
+
+func reconcileClaims(root string, now time.Time) (reconcileReport, error) {
+	report := reconcileReport{}
+
+	ticketDirs, err := fsstore.ListTicketDirs(root)
+	if err != nil {
+		return reconcileReport{}, err
+	}
+
+	for _, ticketDir := range ticketDirs {
+		ticketID := filepath.Base(ticketDir)
+
+		records, err := fsstore.ListClaims(root, ticketID)
+		if err != nil {
+			return reconcileReport{}, err
+		}
+
+		winner, winnerFound, err := winningImplementationClaim(records, now)
+		if err != nil {
+			return reconcileReport{}, err
+		}
+
+		for _, record := range records {
+			if strings.TrimSpace(record.Claim.Status) != "active" {
+				continue
+			}
+
+			expiresAt, err := parser.ParseUTCTimestamp(record.Claim.ExpiresAt)
+			if err != nil {
+				return reconcileReport{}, fmt.Errorf("parse claim %s expires_at: %w", record.Claim.ClaimID, err)
+			}
+
+			nextStatus := ""
+			if !expiresAt.After(now) {
+				nextStatus = "expired"
+			} else if winnerFound && hasIntent(record.Claim.Intent, "implement") && record.Claim.ClaimID != winner.ClaimID {
+				nextStatus = "superseded"
+			}
+
+			if nextStatus == "" {
+				continue
+			}
+
+			record.Claim.Status = nextStatus
+			if err := fsstore.WriteClaimAtPath(record.Path, record.Claim); err != nil {
+				return reconcileReport{}, err
+			}
+			report.normalizedClaims++
+		}
+	}
+
+	if report.normalizedClaims == 0 {
+		return report, nil
+	}
+
+	board, err := projectBoard(root, now)
+	if err != nil {
+		return reconcileReport{}, err
+	}
+	if err := writeOpenClaimsIndex(root, board); err != nil {
+		return reconcileReport{}, err
+	}
+	report.rewrittenDerivedFile++
+
+	return report, nil
 }

@@ -731,6 +731,117 @@ func TestRunReconcileUsesWorkboardRedirect(t *testing.T) {
 	}
 }
 
+func TestRunReconcileNormalizesExpiredActiveClaimAndRefreshesOpenClaims(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Expired claim target"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"claim", root, "T-0001", "--actor", "codex-main"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected claim to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	claimPath := filepath.Join(root, "tickets", "T-0001", "claims", "codex-main.yaml")
+	claim := mustParseClaim(t, claimPath)
+	if claim.Status != "active" {
+		t.Fatalf("expected seeded claim to be active, got %q", claim.Status)
+	}
+
+	var beforeOpenClaims openClaimsIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "open_claims.json"), &beforeOpenClaims)
+	if len(beforeOpenClaims.Claims) != 1 {
+		t.Fatalf("expected one open claim before expiry normalization, got %d", len(beforeOpenClaims.Claims))
+	}
+
+	// Keep the claim active but force its lease into the past so reconcile must normalize it.
+	writeClaimFixture(t, claimPath, claim.ClaimID, claim.TicketID, claim.ActorID, claim.ActorType, claim.AcquiredAt, "2000-01-01T00:30:00Z", claim.Intent, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected reconcile to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "reconciled board at") {
+		t.Fatalf("expected changed reconcile output, got %q", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected reconcile not to write stderr on successful normalization, got %q", stderr.String())
+	}
+
+	normalized := mustParseClaim(t, claimPath)
+	if normalized.Status != "expired" {
+		t.Fatalf("expected expired claim status after reconcile, got %q", normalized.Status)
+	}
+
+	var afterOpenClaims openClaimsIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "open_claims.json"), &afterOpenClaims)
+	if len(afterOpenClaims.Claims) != 0 {
+		t.Fatalf("expected expired claim to be excluded from open_claims.json, got %d entries", len(afterOpenClaims.Claims))
+	}
+}
+
+func TestRunReconcileSupersedesLosingImplementationClaimAndClearsContestedFlag(t *testing.T) {
+	root := createDiscoveryFixture(t)
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	alphaPath := filepath.Join(root, "tickets", "T-0004", "claims", "alpha.yaml")
+	zetaPath := filepath.Join(root, "tickets", "T-0004", "claims", "zeta.yaml")
+	if alpha := mustParseClaim(t, alphaPath); alpha.Status != "active" {
+		t.Fatalf("expected alpha claim to start active, got %q", alpha.Status)
+	}
+	if zeta := mustParseClaim(t, zetaPath); zeta.Status != "active" {
+		t.Fatalf("expected zeta claim to start active, got %q", zeta.Status)
+	}
+
+	var beforeOpenClaims openClaimsIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "open_claims.json"), &beforeOpenClaims)
+	if len(beforeOpenClaims.Claims) != 2 {
+		t.Fatalf("expected two contested open claims before reconcile, got %d", len(beforeOpenClaims.Claims))
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected reconcile to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "reconciled board at") {
+		t.Fatalf("expected changed reconcile output, got %q", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected reconcile not to write stderr on successful normalization, got %q", stderr.String())
+	}
+
+	alpha := mustParseClaim(t, alphaPath)
+	zeta := mustParseClaim(t, zetaPath)
+	if alpha.Status != "active" {
+		t.Fatalf("expected earliest lexical winning claim to remain active, got %q", alpha.Status)
+	}
+	if zeta.Status != "superseded" {
+		t.Fatalf("expected losing implementation claim to be superseded, got %q", zeta.Status)
+	}
+
+	var afterOpenClaims openClaimsIndexFile
+	mustReadJSON(t, filepath.Join(root, "indexes", "open_claims.json"), &afterOpenClaims)
+	if len(afterOpenClaims.Claims) != 1 {
+		t.Fatalf("expected one remaining open implementation claim after reconcile, got %d", len(afterOpenClaims.Claims))
+	}
+	if afterOpenClaims.Claims[0].ActorID != "alpha" {
+		t.Fatalf("expected alpha to remain in open_claims.json, got actor %q", afterOpenClaims.Claims[0].ActorID)
+	}
+	if afterOpenClaims.Claims[0].Contested {
+		t.Fatalf("expected contested flag to clear after superseding losing claim")
+	}
+}
+
 func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
