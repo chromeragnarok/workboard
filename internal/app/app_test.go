@@ -631,6 +631,103 @@ func TestRunDoctorReportsStaleDerivedFiles(t *testing.T) {
 	}
 }
 
+func TestRunReconcilePrintsAlreadyReconciledForHealthyIndexedBoard(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected reconcile to succeed for healthy board, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := strings.TrimSpace(stdout.String())
+	if !strings.Contains(output, "board already reconciled") {
+		t.Fatalf("expected reconcile no-op output, got %q", output)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected reconcile not to write stderr for healthy board, got %q", stderr.String())
+	}
+}
+
+func TestRunReconcileStopsWhenCanonicalValidationFailsWithoutMutatingFiles(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Validation stop target"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"claim", root, "T-0001", "--actor", "codex-main"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected claim to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	claimPath := filepath.Join(root, "tickets", "T-0001", "claims", "codex-main.yaml")
+	derivedPath := filepath.Join(root, "indexes", "open_claims.json")
+	beforeClaim := mustReadFile(t, claimPath)
+	beforeDerived := mustReadFile(t, derivedPath)
+
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"), "status: backlog", "status: no_such_status")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected reconcile to fail for canonical validation problems, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	afterClaim := mustReadFile(t, claimPath)
+	afterDerived := mustReadFile(t, derivedPath)
+	if afterClaim != beforeClaim {
+		t.Fatalf("expected claim file to remain unchanged when reconcile validation fails")
+	}
+	if afterDerived != beforeDerived {
+		t.Fatalf("expected derived file to remain unchanged when reconcile validation fails")
+	}
+}
+
+func TestRunReconcileUsesWorkboardRedirect(t *testing.T) {
+	tempRoot := t.TempDir()
+	projectRoot := filepath.Join(tempRoot, "project")
+	boardRoot := filepath.Join(tempRoot, "board")
+	mustMkdirAll(t, projectRoot)
+
+	if code := app.Run([]string{"init", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", boardRoot}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	relativeBoardPath, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("relative path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoardPath+"\n")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", projectRoot}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected redirected reconcile to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(strings.TrimSpace(stdout.String()), "board already reconciled") {
+		t.Fatalf("expected redirected reconcile no-op output, got %q", stdout.String())
+	}
+	if _, err := os.Stat(filepath.Join(projectRoot, "tickets")); !os.IsNotExist(err) {
+		t.Fatalf("expected project root to remain non-board directory, stat err=%v", err)
+	}
+}
+
 func TestRunWithoutArgumentsPrintsAvailableCommandsToStderr(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
