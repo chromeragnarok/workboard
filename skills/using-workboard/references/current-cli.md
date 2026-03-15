@@ -33,7 +33,7 @@ This repository's current CLI surface is `help`, `doctor`, `index`, `init`, `new
   - Validates canonical files first and fails before writing when validation problems are present.
   - Normalizes claim state:
     - expired `active` claims become `expired`
-    - losing active implementation claims become `superseded`
+    - losing active implementation claims become `superseded` as a file-wide claim status when the claim includes `implement` (including mixed-intent claims such as `implement` plus `review`)
   - Rewrites:
     - `indexes/tickets_by_status.json`
     - `indexes/open_claims.json`

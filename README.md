@@ -96,7 +96,7 @@ Installs to `/usr/local/bin/workboard`.
 `workboard reconcile` repairs claim and discovery drift while preserving canonical ticket status. It:
 - validates canonical files first and fails before writing if validation finds problems
 - normalizes expired active claims to `expired`
-- normalizes losing active implementation claims to `superseded`
+- normalizes losing active implementation claims to `superseded` as a file-wide claim status when the claim includes `implement` (including mixed-intent claims such as `implement` plus `review`)
 - rewrites all derived discovery files when claim state changes or derived files are stale or missing
 - prints `board already reconciled at <path>` when canonical claims and derived files are already current
 - prints changed-run summaries with `claims normalized: <n>` and `derived files rewritten: 6`
@@ -162,7 +162,7 @@ Installs to `/usr/local/bin/workboard`.
 
 `reconcile` currently supports:
 - validating canonical files before any mutation and failing with detailed validation errors when broken
-- normalizing claim file status from `active` to `expired` or `superseded` when appropriate
+- normalizing claim file status from `active` to `expired` or `superseded` when appropriate, where any losing active claim that includes `implement` is superseded as a whole file
 - preserving winning implementation claims and non-expired non-implementation claims
 - rebuilding all derived discovery files when claim or derived state needs repair
 - leaving `ticket.md` status unchanged
