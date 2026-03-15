@@ -24,11 +24,11 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports `help`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - The current CLI in this repository supports `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
 4. Choose the safest execution path.
-   - Use the CLI for `help`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - Use the CLI for `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read or edit canonical ticket files directly for ticket content, plans, specs, results, or workflows that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
@@ -51,8 +51,19 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
 Run `workboard help`.
 
 Expect:
+- a version line for the current binary
 - a top-level usage line
 - the current list of supported commands
+- exit code `0`
+
+### Show the current binary version
+
+Run `workboard version` or `workboard --version`.
+
+Expect:
+- one `workboard <version>` line on stdout
+- an injected release version when the binary was built with explicit metadata
+- otherwise the build-time git commit embedded in the binary
 - exit code `0`
 
 ### Initialize a board
