@@ -8,6 +8,7 @@ import (
 
 const (
 	CommandClaim    = "claim"
+	CommandDoctor   = "doctor"
 	CommandEvent    = "event"
 	CommandInit     = "init"
 	CommandEdit     = "edit"
@@ -47,6 +48,8 @@ func Parse(args []string) (Command, error) {
 		return parsePathCommand(args)
 	case CommandClaim:
 		return parseClaimCommand(args)
+	case CommandDoctor:
+		return parseDoctorCommand(args)
 	case CommandEvent:
 		return parseEventCommand(args)
 	case CommandEdit:
@@ -217,6 +220,19 @@ func parseClaimCommand(args []string) (Command, error) {
 
 	if strings.TrimSpace(command.TicketID) == "" || strings.TrimSpace(command.ActorID) == "" {
 		return Command{}, claimUsageError()
+	}
+
+	return command, nil
+}
+
+func parseDoctorCommand(args []string) (Command, error) {
+	if len(args) > 2 {
+		return Command{}, doctorUsageError()
+	}
+
+	command := Command{Name: CommandDoctor, Path: "."}
+	if len(args) == 2 {
+		command.Path = args[1]
 	}
 
 	return command, nil
@@ -428,10 +444,11 @@ func parseHelpCommand(args []string) (Command, error) {
 
 func HelpText() string {
 	return strings.Join([]string{
-		"usage: workboard <claim|edit|event|help|index|init|new|renew|release|show|skill|validate> ...",
+		"usage: workboard <claim|doctor|edit|event|help|index|init|new|renew|release|show|skill|validate> ...",
 		"",
 		"available commands:",
 		"  claim     acquire a claim for a ticket",
+		"  doctor    inspect board health without mutating files",
 		"  edit      update ticket fields supported by the CLI",
 		"  event     append an event to a ticket",
 		"  help      show available commands",
@@ -460,6 +477,10 @@ func editUsageError() error {
 
 func claimUsageError() error {
 	return fmt.Errorf("usage: workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]")
+}
+
+func doctorUsageError() error {
+	return fmt.Errorf("usage: workboard doctor [path]")
 }
 
 func eventUsageError() error {
