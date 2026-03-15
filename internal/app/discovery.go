@@ -453,6 +453,10 @@ func latestActivityTime(ticket *projectedTicket) time.Time {
 }
 
 func writeTicketsByStatusIndex(root string, board *projectedBoard) error {
+	return writeDerivedJSON(root, filepath.Join("indexes", "tickets_by_status.json"), buildTicketsByStatusIndex(board))
+}
+
+func buildTicketsByStatusIndex(board *projectedBoard) ticketsByStatusIndex {
 	statuses := make(map[string][]projectedTicket, len(board.project.Statuses))
 	for _, status := range board.project.Statuses {
 		statuses[status] = make([]projectedTicket, 0)
@@ -466,13 +470,17 @@ func writeTicketsByStatusIndex(root string, board *projectedBoard) error {
 		sortProjectedTickets(statuses[status], board.priorityRank)
 	}
 
-	return writeDerivedJSON(root, filepath.Join("indexes", "tickets_by_status.json"), ticketsByStatusIndex{
+	return ticketsByStatusIndex{
 		GeneratedAt: board.generatedAt.Format(time.RFC3339),
 		Statuses:    statuses,
-	})
+	}
 }
 
 func writeOpenClaimsIndex(root string, board *projectedBoard) error {
+	return writeDerivedJSON(root, filepath.Join("indexes", "open_claims.json"), buildOpenClaimsIndex(board))
+}
+
+func buildOpenClaimsIndex(board *projectedBoard) openClaimsIndex {
 	claims := make([]projectedClaim, 0)
 	for _, ticket := range board.tickets {
 		claims = append(claims, ticket.ActiveClaims...)
@@ -493,13 +501,17 @@ func writeOpenClaimsIndex(root string, board *projectedBoard) error {
 		return claims[i].TicketID < claims[j].TicketID
 	})
 
-	return writeDerivedJSON(root, filepath.Join("indexes", "open_claims.json"), openClaimsIndex{
+	return openClaimsIndex{
 		GeneratedAt: board.generatedAt.Format(time.RFC3339),
 		Claims:      claims,
-	})
+	}
 }
 
 func writeAgentPicklistIndex(root string, board *projectedBoard) error {
+	return writeDerivedJSON(root, filepath.Join("indexes", "agent_picklist.json"), buildAgentPicklistIndex(board))
+}
+
+func buildAgentPicklistIndex(board *projectedBoard) agentPicklistIndex {
 	readyUnclaimed := make([]agentPicklistTicket, 0)
 	blockedNeedingHuman := make([]agentBlockedPicklist, 0)
 
@@ -536,14 +548,35 @@ func writeAgentPicklistIndex(root string, board *projectedBoard) error {
 		return blockedNeedingHuman[i].ID < blockedNeedingHuman[j].ID
 	})
 
-	return writeDerivedJSON(root, filepath.Join("indexes", "agent_picklist.json"), agentPicklistIndex{
+	return agentPicklistIndex{
 		GeneratedAt:         board.generatedAt.Format(time.RFC3339),
 		ReadyUnclaimed:      readyUnclaimed,
 		BlockedNeedingHuman: blockedNeedingHuman,
-	})
+	}
 }
 
 func writeQueues(root string, board *projectedBoard) error {
+	queues := buildQueueContents(board)
+	if err := fsstore.WriteDerivedFile(root, filepath.Join("queues", "ready.txt"), queues.ready); err != nil {
+		return err
+	}
+	if err := fsstore.WriteDerivedFile(root, filepath.Join("queues", "blocked.txt"), queues.blocked); err != nil {
+		return err
+	}
+	if err := fsstore.WriteDerivedFile(root, filepath.Join("queues", "in_progress.txt"), queues.inProgress); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+type derivedQueueContents struct {
+	ready      []byte
+	blocked    []byte
+	inProgress []byte
+}
+
+func buildQueueContents(board *projectedBoard) derivedQueueContents {
 	readyLines := make([]string, 0)
 	blockedLines := make([]string, 0)
 	inProgressLines := make([]string, 0)
@@ -564,17 +597,11 @@ func writeQueues(root string, board *projectedBoard) error {
 	sort.Strings(blockedLines)
 	sort.Strings(inProgressLines)
 
-	if err := fsstore.WriteDerivedFile(root, filepath.Join("queues", "ready.txt"), lineOrEmpty(readyLines)); err != nil {
-		return err
+	return derivedQueueContents{
+		ready:      lineOrEmpty(readyLines),
+		blocked:    lineOrEmpty(blockedLines),
+		inProgress: lineOrEmpty(inProgressLines),
 	}
-	if err := fsstore.WriteDerivedFile(root, filepath.Join("queues", "blocked.txt"), lineOrEmpty(blockedLines)); err != nil {
-		return err
-	}
-	if err := fsstore.WriteDerivedFile(root, filepath.Join("queues", "in_progress.txt"), lineOrEmpty(inProgressLines)); err != nil {
-		return err
-	}
-
-	return nil
 }
 
 func renderTicket(ticket projectedTicket) string {
@@ -651,12 +678,20 @@ func renderTicket(ticket projectedTicket) string {
 }
 
 func writeDerivedJSON(root string, relPath string, value any) error {
+	data, err := marshalDerivedJSON(value, relPath)
+	if err != nil {
+		return err
+	}
+	return fsstore.WriteDerivedFile(root, relPath, data)
+}
+
+func marshalDerivedJSON(value any, relPath string) ([]byte, error) {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal %s: %w", relPath, err)
+		return nil, fmt.Errorf("marshal %s: %w", relPath, err)
 	}
 	data = append(data, '\n')
-	return fsstore.WriteDerivedFile(root, relPath, data)
+	return data, nil
 }
 
 func lineOrEmpty(lines []string) []byte {
