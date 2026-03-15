@@ -471,7 +471,7 @@ func HelpText() string {
 		"  index     rebuild derived indexes and queues",
 		"  init      create a new workboard scaffold",
 		"  new       create a new ticket",
-		"  reconcile reconcile claim state and rebuild derived files",
+		"  reconcile normalize claim state and rebuild derived files",
 		"  renew     extend an active claim without resetting priority",
 		"  release   release an active claim",
 		"  show      display a compact ticket summary",
