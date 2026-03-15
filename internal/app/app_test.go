@@ -922,6 +922,43 @@ func TestRunReconcileSupersedesLosingImplementationClaimAndClearsContestedFlag(t
 	}
 }
 
+func TestRunReconcileSupersedesWholeMixedIntentLosingClaim(t *testing.T) {
+	root := createDiscoveryFixture(t)
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	alphaPath := filepath.Join(root, "tickets", "T-0004", "claims", "alpha.yaml")
+	zetaPath := filepath.Join(root, "tickets", "T-0004", "claims", "zeta.yaml")
+	zeta := mustParseClaim(t, zetaPath)
+	writeClaimFixture(t, zetaPath, zeta.ClaimID, zeta.TicketID, zeta.ActorID, zeta.ActorType, zeta.AcquiredAt, zeta.ExpiresAt, []string{"implement", "review"}, "active")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected reconcile to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "reconciled board at") {
+		t.Fatalf("expected changed reconcile output, got %q", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected reconcile not to write stderr on successful normalization, got %q", stderr.String())
+	}
+
+	afterAlpha := mustParseClaim(t, alphaPath)
+	afterZeta := mustParseClaim(t, zetaPath)
+	if afterAlpha.Status != "active" {
+		t.Fatalf("expected winning claim to remain active, got %q", afterAlpha.Status)
+	}
+	if afterZeta.Status != "superseded" {
+		t.Fatalf("expected mixed-intent losing claim to be superseded as a whole, got %q", afterZeta.Status)
+	}
+	if got, want := strings.Join(afterZeta.Intent, ","), "implement,review"; got != want {
+		t.Fatalf("expected mixed intents to remain on superseded claim, got %q want %q", got, want)
+	}
+}
+
 func TestRunReconcileRewritesAllDerivedFilesAndPrintsChangeSummary(t *testing.T) {
 	root := createDiscoveryFixture(t)
 	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {

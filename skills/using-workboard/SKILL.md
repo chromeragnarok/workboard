@@ -174,7 +174,7 @@ Run `workboard reconcile [path]`.
 Expect:
 - canonical validation to run first and block mutations on validation failures
 - expired active claims to be normalized to `expired`
-- losing active implementation claims to be normalized to `superseded`
+- losing active implementation claims to be normalized to `superseded` as a file-wide claim status when the claim includes `implement` (including mixed-intent claims such as `implement` plus `review`)
 - all discovery indexes and queues to be rewritten when claims changed or derived files are stale/missing
 - `board already reconciled at <path>` when claim and derived state are already current
 - changed-run summaries including `claims normalized: <n>` and `derived files rewritten: 6`
