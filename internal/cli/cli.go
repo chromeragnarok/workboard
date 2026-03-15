@@ -21,6 +21,7 @@ const (
 	CommandShow      = "show"
 	CommandSkill     = "skill"
 	CommandValidate  = "validate"
+	CommandVersion   = "version"
 )
 
 type Command struct {
@@ -69,6 +70,8 @@ func Parse(args []string) (Command, error) {
 		return parseShowCommand(args)
 	case CommandSkill:
 		return parseSkillCommand(args)
+	case CommandVersion, "--version":
+		return parseVersionCommand(args)
 	default:
 		return Command{}, usageError()
 	}
@@ -458,9 +461,17 @@ func parseHelpCommand(args []string) (Command, error) {
 	return Command{Name: CommandHelp}, nil
 }
 
+func parseVersionCommand(args []string) (Command, error) {
+	if len(args) != 1 {
+		return Command{}, versionUsageError()
+	}
+
+	return Command{Name: CommandVersion}, nil
+}
+
 func HelpText() string {
 	return strings.Join([]string{
-		"usage: workboard <claim|doctor|edit|event|help|index|init|new|reconcile|renew|release|show|skill|validate> ...",
+		"usage: workboard <claim|doctor|edit|event|help|index|init|new|reconcile|renew|release|show|skill|validate|version> ...",
 		"",
 		"available commands:",
 		"  claim     acquire a claim for a ticket",
@@ -477,6 +488,7 @@ func HelpText() string {
 		"  show      display a compact ticket summary",
 		"  skill     install the bundled using-workboard skill",
 		"  validate  validate canonical workboard files",
+		"  version   show build version",
 	}, "\n")
 }
 
@@ -522,6 +534,10 @@ func skillUsageError() error {
 
 func helpUsageError() error {
 	return fmt.Errorf("usage: workboard help")
+}
+
+func versionUsageError() error {
+	return fmt.Errorf("usage: workboard version")
 }
 
 func showUsageError() error {
