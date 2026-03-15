@@ -656,6 +656,73 @@ func TestRunReconcilePrintsAlreadyReconciledForHealthyIndexedBoard(t *testing.T)
 	}
 }
 
+func TestRunReconcileIgnoresGeneratedAtDriftForHealthyDerivedJSON(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Generated-at drift target"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"index", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected index to succeed, got %d", code)
+	}
+
+	setGeneratedAt := func(path string) {
+		raw := mustReadFile(t, path)
+		payload := make(map[string]any)
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		payload["generated_at"] = "2000-01-01T00:00:00Z"
+		updated, err := json.MarshalIndent(payload, "", "  ")
+		if err != nil {
+			t.Fatalf("marshal %s: %v", path, err)
+		}
+		updated = append(updated, '\n')
+		writeFile(t, path, string(updated))
+	}
+
+	ticketsByStatusPath := filepath.Join(root, "indexes", "tickets_by_status.json")
+	openClaimsPath := filepath.Join(root, "indexes", "open_claims.json")
+	agentPicklistPath := filepath.Join(root, "indexes", "agent_picklist.json")
+	setGeneratedAt(ticketsByStatusPath)
+	setGeneratedAt(openClaimsPath)
+	setGeneratedAt(agentPicklistPath)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"reconcile", root}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected reconcile to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := strings.TrimSpace(stdout.String())
+	if !strings.Contains(output, "board already reconciled") {
+		t.Fatalf("expected no-op reconcile output despite generated_at drift, got %q", output)
+	}
+	if strings.Contains(output, "derived files rewritten:") {
+		t.Fatalf("expected no rewrite summary for generated_at-only drift, got %q", output)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected reconcile not to write stderr, got %q", stderr.String())
+	}
+
+	verifyGeneratedAt := func(path string) {
+		raw := mustReadFile(t, path)
+		payload := make(map[string]any)
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			t.Fatalf("parse %s after reconcile: %v", path, err)
+		}
+		if got, _ := payload["generated_at"].(string); got != "2000-01-01T00:00:00Z" {
+			t.Fatalf("expected generated_at to remain unchanged for %s, got %q", path, got)
+		}
+	}
+	verifyGeneratedAt(ticketsByStatusPath)
+	verifyGeneratedAt(openClaimsPath)
+	verifyGeneratedAt(agentPicklistPath)
+}
+
 func TestRunReconcileStopsWhenCanonicalValidationFailsWithoutMutatingFiles(t *testing.T) {
 	root := t.TempDir()
 	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
