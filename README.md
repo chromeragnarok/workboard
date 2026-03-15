@@ -15,10 +15,10 @@ Current CLI surface:
 - `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
 - `workboard reconcile [path]`
 - `workboard edit [path] <ticket-id> --depends-on T-0001...`
-- `workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes 45] [--intent implement]...`
-- `workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`
-- `workboard renew [path] <ticket-id> --actor <actor-id> [--ttl-minutes 45]`
-- `workboard release [path] <ticket-id> --actor <actor-id>`
+- `workboard claim [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] [--ttl-minutes 45] [--intent implement]...`
+- `workboard event [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`
+- `workboard renew [path] <ticket-id> [--actor <actor-id>] [--ttl-minutes 45]`
+- `workboard release [path] <ticket-id> [--actor <actor-id>]`
 - `workboard show [path] <ticket-id>`
 - `workboard skill`
 - `workboard validate [path]`
@@ -31,19 +31,22 @@ workboard version
 make install-home
 workboard help
 workboard skill
+export WORKBOARD_ACTOR_ID=pairing-sid
 workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
 workboard index ./example-board
 workboard doctor ./example-board
 workboard reconcile ./example-board
 workboard show ./example-board T-0001
-workboard claim ./example-board T-0001 --actor codex-main
-workboard event ./example-board T-0001 --actor codex-main --kind worklog --summary "Investigated callback mismatch" --payload outcome=partial
-workboard renew ./example-board T-0001 --actor codex-main
-workboard release ./example-board T-0001 --actor codex-main
+workboard claim ./example-board T-0001
+workboard event ./example-board T-0001 --kind worklog --summary "Investigated callback mismatch" --payload outcome=partial
+workboard renew ./example-board T-0001
+workboard release ./example-board T-0001
 workboard edit ./example-board T-0001 --depends-on T-0003
 workboard validate ./example-board
 ```
+
+`claim`, `event`, `renew`, and `release` resolve the actor id in this order: explicit `--actor`, `WORKBOARD_ACTOR_ID`, then in Codex `CODEX_THREAD_ID` mapped to `codex-<thread8>`. Outside Codex, set `WORKBOARD_ACTOR_ID` if you want to omit `--actor`.
 
 You can also run commands from a project root that contains a `.workboard` file pointing at the actual board directory:
 
@@ -133,30 +136,39 @@ Installs to `/usr/local/bin/workboard`.
 
 `claim` currently supports:
 - creating or replacing the caller's claim file under `tickets/<id>/claims/`
+- accepting omitted `--actor` when the runtime can resolve one
+- resolving actor id from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`
 - defaulting `--type` to `agent`
 - defaulting `--ttl-minutes` from `project.yaml`
 - defaulting `--intent` to `implement`
 - appending a `claim-acquired` event under `tickets/<id>/events/`
+- returning a non-zero exit code when no actor id can be resolved
 - returning a non-zero exit code when the claim is recorded but loses to an existing active implementation claim
 
 `renew` currently supports:
+- accepting omitted `--actor` when the runtime can resolve one
 - extending an active claim for the same actor without changing `claim_id`, `acquired_at`, `actor_type`, or `intent`
 - defaulting `--ttl-minutes` from `project.yaml`
 - preserving implementation-claim winner ordering by leaving `acquired_at` unchanged
 - appending a `claim-renewed` event under `tickets/<id>/events/`
+- returning a non-zero exit code when no actor id can be resolved
 - returning a non-zero exit code when the actor has no active claim, the claim is expired, or the implementation claim is no longer winning
 
 `release` currently supports:
+- accepting omitted `--actor` when the runtime can resolve one
 - marking the caller's active claim as `released`
 - appending a `claim-released` event under `tickets/<id>/events/`
+- returning a non-zero exit code when no actor id can be resolved
 - returning a non-zero exit code when the actor has no active claim on the ticket
 
 `event` currently supports:
 - appending one canonical event file under `tickets/<id>/events/`
-- requiring `--actor`, `--kind`, and `--summary`
+- accepting omitted `--actor` when the runtime can resolve one
+- requiring `--kind` and `--summary`
 - defaulting `--type` to `agent`
 - accepting repeatable `--payload <key=value>` flags and storing values as literal strings
 - rejecting duplicate payload keys without writing any event file
+- returning a non-zero exit code when no actor id can be resolved
 - returning a non-zero exit code when the ticket does not exist
 - leaving `ticket.md`, claim files, and derived indexes unchanged
 
@@ -209,13 +221,13 @@ created ticket T-0001 at /absolute/path/to/example-board/tickets/T-0001
 Example output after `claim`:
 
 ```text
-claimed ticket T-0001 for codex-main
+claimed ticket T-0001 for codex-019cf268
 ```
 
 Example output after `event`:
 
 ```text
-recorded event on T-0001 for codex-main
+recorded event on T-0001 for codex-019cf268
 ```
 
 Example output after `index`:
@@ -247,7 +259,7 @@ derived files rewritten: 6
 Example output after `renew`:
 
 ```text
-renewed claim on T-0001 for codex-main
+renewed claim on T-0001 for codex-019cf268
 ```
 
 ## Product intent
@@ -376,7 +388,7 @@ This split is important because synced folders are acceptable for small text met
 /workboard/
   project.yaml
   agents/
-    codex-main.yaml
+    codex-019cf268.yaml
     claude-review.yaml
     human-sid.yaml
   tickets/
@@ -386,10 +398,10 @@ This split is important because synced folders are acceptable for small text met
       plan.md
       result.md
       events/
-        2026-03-12T18-02-11Z__codex-main__created.yaml
+        2026-03-12T18-02-11Z__codex-019cf268__created.yaml
         2026-03-12T18-14-03Z__human-sid__priority-change.yaml
       claims/
-        codex-main.yaml
+        codex-019cf268.yaml
       artifacts/
         patch-summary.md
   indexes/
@@ -506,7 +518,7 @@ Example:
 version: 1
 claim_id: claim_01HR...
 ticket_id: T-0001
-actor_id: codex-main
+actor_id: codex-019cf268
 actor_type: agent
 acquired_at: 2026-03-12T18:21:00Z
 expires_at: 2026-03-12T19:06:00Z
@@ -525,7 +537,7 @@ event_id: evt_01HQ...
 ticket_id: T-0001
 timestamp: 2026-03-12T18:20:44Z
 actor:
-  id: codex-main
+  id: codex-019cf268
   type: agent
 kind: worklog
 summary: Implemented backend token generation and login endpoint

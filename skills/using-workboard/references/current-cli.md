@@ -73,34 +73,39 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
   - Replaces the ticket's `dependencies` list with the provided values.
   - Refreshes `updated_at`.
   - Fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle.
-- `workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]...`
+- `workboard claim [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]...`
   - Default path is `.`.
-  - `--actor` is required.
+  - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
   - Defaults `--type` to `agent`.
   - Defaults `--ttl-minutes` from `project.yaml`.
   - Defaults `--intent` to `implement` when none are provided.
+  - Fails when no actor id can be resolved.
   - Writes or replaces the actor claim file and appends a `claim-acquired` event.
-- `workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`
+- `workboard event [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`
   - Default path is `.`.
-  - `--actor`, `--kind`, and `--summary` are required.
+  - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
+  - `--kind` and `--summary` are required.
   - Defaults `--type` to `agent`.
   - `--payload` is repeatable and values are stored as literal strings after the first `=`.
+  - Fails when no actor id can be resolved.
   - Fails if the target ticket does not exist.
   - Rejects duplicate payload keys without writing any event file.
   - Appends one canonical event file under `tickets/<id>/events/`.
   - Does not mutate ticket markdown, claims, or derived indexes.
   - Prints `recorded event on <ticket-id> for <actor-id>` on success.
-- `workboard renew [path] <ticket-id> --actor <actor-id> [--ttl-minutes <minutes>]`
+- `workboard renew [path] <ticket-id> [--actor <actor-id>] [--ttl-minutes <minutes>]`
   - Default path is `.`.
-  - `--actor` is required.
+  - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
   - Defaults `--ttl-minutes` from `project.yaml`.
   - Keeps `claim_id`, `acquired_at`, `actor_type`, and `intent` unchanged.
   - Updates only `expires_at`, never shortening a live claim.
   - Appends a `claim-renewed` event.
+  - Fails when no actor id can be resolved.
   - Fails when the actor has no active claim, the claim is expired, or an implementation claim is no longer winning.
-- `workboard release [path] <ticket-id> --actor <actor-id>`
+- `workboard release [path] <ticket-id> [--actor <actor-id>]`
   - Default path is `.`.
-  - `--actor` is required.
+  - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
+  - Fails when no actor id can be resolved.
   - Marks the actor's active claim as released.
   - Appends a `claim-released` event.
 - `workboard show [path] <ticket-id>`
