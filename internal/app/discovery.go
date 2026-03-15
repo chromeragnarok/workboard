@@ -107,6 +107,8 @@ type agentBlockedPicklist struct {
 	Reason string `json:"reason"`
 }
 
+const derivedFilesCount = 6
+
 func runIndex(root string, stdout io.Writer, stderr io.Writer) error {
 	_ = stderr
 
@@ -120,21 +122,28 @@ func runIndex(root string, stdout io.Writer, stderr io.Writer) error {
 		return err
 	}
 
-	if err := writeTicketsByStatusIndex(absRoot, board); err != nil {
-		return err
-	}
-	if err := writeOpenClaimsIndex(absRoot, board); err != nil {
-		return err
-	}
-	if err := writeAgentPicklistIndex(absRoot, board); err != nil {
-		return err
-	}
-	if err := writeQueues(absRoot, board); err != nil {
+	if _, err := writeAllDerivedState(absRoot, board); err != nil {
 		return err
 	}
 
 	fmt.Fprintf(stdout, "rebuilt discovery indexes at %s\n", absRoot)
 	return nil
+}
+
+func writeAllDerivedState(root string, board *projectedBoard) (int, error) {
+	if err := writeTicketsByStatusIndex(root, board); err != nil {
+		return 0, err
+	}
+	if err := writeOpenClaimsIndex(root, board); err != nil {
+		return 0, err
+	}
+	if err := writeAgentPicklistIndex(root, board); err != nil {
+		return 0, err
+	}
+	if err := writeQueues(root, board); err != nil {
+		return 0, err
+	}
+	return derivedFilesCount, nil
 }
 
 func runShow(root string, ticketID string, stdout io.Writer, stderr io.Writer) error {

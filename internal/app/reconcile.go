@@ -14,12 +14,12 @@ import (
 )
 
 type reconcileReport struct {
-	normalizedClaims     int
-	rewrittenDerivedFile int
+	normalizedClaims      int
+	rewrittenDerivedFiles int
 }
 
 func (report reconcileReport) hasChanges() bool {
-	return report.normalizedClaims > 0 || report.rewrittenDerivedFile > 0
+	return report.normalizedClaims > 0 || report.rewrittenDerivedFiles > 0
 }
 
 func runReconcile(root string, stdout io.Writer, stderr io.Writer) error {
@@ -55,6 +55,8 @@ func runReconcile(root string, stdout io.Writer, stderr io.Writer) error {
 	}
 
 	fmt.Fprintf(stdout, "reconciled board at %s\n", absRoot)
+	fmt.Fprintf(stdout, "claims normalized: %d\n", report.normalizedClaims)
+	fmt.Fprintf(stdout, "derived files rewritten: %d\n", report.rewrittenDerivedFiles)
 	return nil
 }
 
@@ -116,14 +118,11 @@ func reconcileClaims(root string, now time.Time) (reconcileReport, error) {
 	if err != nil {
 		return reconcileReport{}, err
 	}
-	if err := writeTicketsByStatusIndex(root, board); err != nil {
+	rewritten, err := writeAllDerivedState(root, board)
+	if err != nil {
 		return reconcileReport{}, err
 	}
-	report.rewrittenDerivedFile++
-	if err := writeOpenClaimsIndex(root, board); err != nil {
-		return reconcileReport{}, err
-	}
-	report.rewrittenDerivedFile++
+	report.rewrittenDerivedFiles = rewritten
 
 	return report, nil
 }
