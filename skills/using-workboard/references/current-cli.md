@@ -1,12 +1,20 @@
 # Current CLI
 
-This repository's current CLI surface is `help`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
 
 ## Commands
 
 - `workboard help`
   - Takes no positional arguments.
-  - Prints the top-level usage line plus the available command list.
+  - Prints the current binary version above the top-level usage line and available command list.
+  - Returns exit code `0`.
+- `workboard version`
+  - Takes no positional arguments.
+  - `workboard --version` is a top-level alias for the same output.
+  - Prints one `workboard <version>` line.
+  - Uses an injected build version when present.
+  - Otherwise falls back to the build-time `vcs.revision` embedded in Go build info, shortened to 12 characters.
+  - Falls back to `workboard dev` only when neither source is available.
   - Returns exit code `0`.
 - `workboard doctor [path]`
   - Default path is `.`.
