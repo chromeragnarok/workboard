@@ -8,6 +8,7 @@ This project should be implemented in **Go** and designed to run on **macOS, Win
 
 Current CLI surface:
 - `workboard help`
+- `workboard version`
 - `workboard doctor [path]`
 - `workboard index [path]`
 - `workboard init [path]`
@@ -26,6 +27,7 @@ Quick start:
 
 ```bash
 make build
+workboard version
 make install-home
 workboard help
 workboard skill
@@ -75,7 +77,11 @@ Installs to `/usr/local/bin/workboard`.
 
 `make install` is intentionally non-defaulting and will ask you to choose one of the explicit install targets. If you use `install-home`, make sure `~/bin` is on your `PATH`.
 
-`workboard help` prints the current top-level command list so you can discover the supported CLI surface without triggering a usage error first.
+`workboard version` and `workboard --version` print the current binary version. When no explicit release version is injected at build time, the binary falls back to the embedded build commit.
+
+`workboard help` prints the current binary version above the top-level command list so you can confirm which build you are running while discovering the supported CLI surface.
+
+`make build VERSION=v0.1.0` injects an explicit release version. Plain `make build` still embeds the build commit and uses that as the displayed version when no release version is provided.
 
 `workboard skill` installs the bundled `using-workboard` skill into any detected personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`. It skips targets where the skill is already installed, reports each detected target, and returns a non-zero exit code if every detected target already has the skill or if none of those supported homes exist.
 
