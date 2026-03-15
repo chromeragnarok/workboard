@@ -1,6 +1,6 @@
 # Current CLI
 
-This repository's current CLI surface is `help`, `doctor`, `index`, `init`, `new`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`. Verify a newer binary before using other verbs.
+This repository's current CLI surface is `help`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
 
 ## Commands
 
@@ -27,6 +27,27 @@ This repository's current CLI surface is `help`, `doctor`, `index`, `init`, `new
     - `queues/blocked.txt`
     - `queues/in_progress.txt`
   - Treats expired claims as inactive in derived views without mutating canonical claim files.
+- `workboard reconcile [path]`
+  - Default path is `.`.
+  - Resolves `.workboard` redirects the same way as the other commands.
+  - Validates canonical files first and fails before writing when validation problems are present.
+  - Normalizes claim state:
+    - expired `active` claims become `expired`
+    - losing active implementation claims become `superseded`
+  - Rewrites:
+    - `indexes/tickets_by_status.json`
+    - `indexes/open_claims.json`
+    - `indexes/agent_picklist.json`
+    - `queues/ready.txt`
+    - `queues/blocked.txt`
+    - `queues/in_progress.txt`
+    when claim changes are applied or derived files are stale or missing.
+  - Does not automatically edit `ticket.md` status.
+  - Prints `board already reconciled at <abs-root>` when no claim or derived repair is needed.
+  - Prints changed-run summaries:
+    - `reconciled board at <abs-root>`
+    - `claims normalized: <n>`
+    - `derived files rewritten: 6`
 - `workboard init [path]`
   - Default path is `.`.
   - Creates the board scaffold at the board root or redirected board from `.workboard`.
@@ -126,7 +147,3 @@ This repository's current CLI surface is `help`, `doctor`, `index`, `init`, `new
 - `spec`, `plan`, and `result` path sanity
 - matching `ticket_id` values in linked markdown docs
 - UTC timestamp parsing for tickets, claims, and events
-
-## Not Implemented Here Today
-
-- `reconcile`
