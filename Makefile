@@ -3,12 +3,18 @@ BUILD_DIR = bin
 BINARY_PATH = $(BUILD_DIR)/$(BINARY_NAME)
 HOME_BINDIR = $(HOME)/bin
 LOCAL_BINDIR = /usr/local/bin
+VERSION ?=
+
+LDFLAGS =
+ifneq ($(strip $(VERSION)),)
+LDFLAGS += -X github.com/chromeragnarok/workboard/internal/version.Build=$(VERSION)
+endif
 
 .PHONY: build install install-home install-local uninstall-home uninstall-local
 
 build:
 	mkdir -p "$(BUILD_DIR)"
-	go build -o "$(BINARY_PATH)" ./cmd/workboard
+	go build $(if $(strip $(LDFLAGS)),-ldflags "$(LDFLAGS)") -o "$(BINARY_PATH)" ./cmd/workboard
 	printf 'built %s/%s\n' "$$(pwd)" "$(BINARY_PATH)"
 
 install:
