@@ -277,7 +277,7 @@ func TestHelpTextListsEventCommand(t *testing.T) {
 	if !strings.Contains(help, "  doctor    inspect board health without mutating files") {
 		t.Fatalf("expected help command list to include doctor description, got %q", help)
 	}
-	if !strings.Contains(help, "  reconcile reconcile claim state and rebuild derived files") {
+	if !strings.Contains(help, "  reconcile normalize claim state and rebuild derived files") {
 		t.Fatalf("expected help command list to include reconcile description, got %q", help)
 	}
 	if !strings.Contains(help, "  event     append an event to a ticket") {
