@@ -109,52 +109,55 @@ Expect:
 
 ### Claim a ticket
 
-Run `workboard claim [path] <ticket-id> --actor <actor-id> [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]...`.
+Run `workboard claim [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]...`.
 
 Expect:
 - the actor's claim file to be created or replaced under `tickets/<id>/claims/`
 - a `claim-acquired` event to be appended under `tickets/<id>/events/`
-- the command to fail if `--actor` is missing or the ticket does not exist
+- the command to fail if no actor id can be resolved or the ticket does not exist
 
 Current defaults:
 - path `.`
+- actor id from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`
 - actor type `agent`
 - ttl minutes from `project.yaml`
 - intent `implement` when none are provided
 
 ### Append a ticket event
 
-Run `workboard event [path] <ticket-id> --actor <actor-id> [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`.
+Run `workboard event [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`.
 
 Expect:
 - one new canonical event file to be appended under `tickets/<id>/events/`
-- required `--actor`, `--kind`, and `--summary`
+- required `--kind` and `--summary`
+- actor id resolved from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`
 - optional `--type`, defaulting to `agent`
 - repeatable `--payload` entries stored as literal string values
 - duplicate payload keys to fail without writing an event
-- the command to fail if the ticket does not exist
+- the command to fail if no actor id can be resolved or the ticket does not exist
 
 ### Release a ticket claim
 
-Run `workboard release [path] <ticket-id> --actor <actor-id>`.
+Run `workboard release [path] <ticket-id> [--actor <actor-id>]`.
 
 Expect:
 - the actor's active claim to be marked `released`
 - a `claim-released` event to be appended under `tickets/<id>/events/`
-- the command to fail if the actor has no active claim on the ticket
+- the command to fail if no actor id can be resolved or the actor has no active claim on the ticket
 
 ### Renew a ticket claim
 
-Run `workboard renew [path] <ticket-id> --actor <actor-id> [--ttl-minutes <minutes>]`.
+Run `workboard renew [path] <ticket-id> [--actor <actor-id>] [--ttl-minutes <minutes>]`.
 
 Expect:
 - the actor's existing active claim file to keep the same `claim_id`, `acquired_at`, `actor_type`, and `intent`
 - only `expires_at` to change, and never to move earlier than the current value
 - a `claim-renewed` event to be appended under `tickets/<id>/events/`
-- the command to fail if the actor has no active claim, the claim is expired, or an implementation claim is no longer the winning one
+- the command to fail if no actor id can be resolved, the actor has no active claim, the claim is expired, or an implementation claim is no longer the winning one
 
 Current defaults:
 - path `.`
+- actor id from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`
 - ttl minutes from `project.yaml`
 
 ### Rebuild discovery indexes

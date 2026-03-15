@@ -1856,6 +1856,48 @@ func TestRunEventDefaultsActorTypeToAgent(t *testing.T) {
 	}
 }
 
+func TestRunEventExplicitActorOverridesEnvironmentAndCodexThreadID(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Evented ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	t.Setenv("WORKBOARD_ACTOR_ID", "env-actor")
+	t.Setenv("CODEX_THREAD_ID", "019cf268-423f-74d1-a9ba-1a04903d84af")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{
+		"event", root, "T-0001",
+		"--actor", "explicit-actor",
+		"--kind", "worklog",
+		"--summary", "Explicit actor precedence test",
+		"--payload", "outcome=ok",
+	}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected event to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "explicit-actor") {
+		t.Fatalf("expected output to mention explicit actor, got %q", stdout.String())
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one event file, got %d", len(eventPaths))
+	}
+	if !strings.Contains(filepath.Base(eventPaths[0]), "__explicit-actor__") {
+		t.Fatalf("expected event filename to use explicit actor, got %q", filepath.Base(eventPaths[0]))
+	}
+
+	event := mustParseEvent(t, eventPaths[0])
+	if event.Actor.ID != "explicit-actor" {
+		t.Fatalf("expected explicit actor to win precedence, got %q", event.Actor.ID)
+	}
+}
+
 func TestRunEventAcceptsEmptyPayloadValues(t *testing.T) {
 	root := t.TempDir()
 	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
@@ -2057,6 +2099,97 @@ func TestClaimCreatesClaimAndEventWithDefaultTTL(t *testing.T) {
 	}
 }
 
+func TestClaimResolvesActorFromWorkboardEnvBeforeCodexThreadID(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	t.Setenv("WORKBOARD_ACTOR_ID", "env-actor")
+	t.Setenv("CODEX_THREAD_ID", "019cf268-423f-74d1-a9ba-1a04903d84af")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", root, "T-0001"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected claim to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "env-actor") {
+		t.Fatalf("expected output to mention env actor, got %q", stdout.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(root, "tickets", "T-0001", "claims", "env-actor.yaml"))
+	if claim.ActorID != "env-actor" {
+		t.Fatalf("expected env actor to win precedence, got %q", claim.ActorID)
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(root, "tickets", "T-0001", "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one event file, got %d", len(eventPaths))
+	}
+	if !strings.Contains(filepath.Base(eventPaths[0]), "__env-actor__") {
+		t.Fatalf("expected event filename to use env actor, got %q", filepath.Base(eventPaths[0]))
+	}
+	event := mustParseEvent(t, eventPaths[0])
+	if event.Actor.ID != "env-actor" {
+		t.Fatalf("expected event actor env-actor, got %q", event.Actor.ID)
+	}
+}
+
+func TestClaimDerivesActorFromCodexThreadID(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	t.Setenv("WORKBOARD_ACTOR_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "019cf268-423f-74d1-a9ba-1a04903d84af")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", root, "T-0001"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected claim to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "codex-019cf268") {
+		t.Fatalf("expected output to mention derived codex actor, got %q", stdout.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(root, "tickets", "T-0001", "claims", "codex-019cf268.yaml"))
+	if claim.ActorID != "codex-019cf268" {
+		t.Fatalf("expected derived actor id codex-019cf268, got %q", claim.ActorID)
+	}
+}
+
+func TestClaimRejectsMissingActorSources(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	t.Setenv("WORKBOARD_ACTOR_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"claim", root, "T-0001"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected claim without actor sources to fail, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "--actor") || !strings.Contains(stderr.String(), "WORKBOARD_ACTOR_ID") {
+		t.Fatalf("expected missing actor guidance in error, got %q", stderr.String())
+	}
+}
+
 func TestClaimHonorsTTLOverrideAndRepeatedIntentFlags(t *testing.T) {
 	root := t.TempDir()
 	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
@@ -2242,6 +2375,33 @@ func TestReleaseRejectsMissingActiveClaim(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "no active claim") {
 		t.Fatalf("expected missing active claim error, got %q", stderr.String())
+	}
+}
+
+func TestReleaseResolvesActorFromCodexThreadID(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Claimed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "codex-019cf268.yaml"), "claim_01HR1111111111111111111111", "T-0001", "codex-019cf268", "agent", "2026-03-13T18:00:00Z", "2099-03-13T19:00:00Z", []string{"implement"}, "active")
+
+	t.Setenv("CODEX_THREAD_ID", "019cf268-423f-74d1-a9ba-1a04903d84af")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"release", root, "T-0001"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected release to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(ticketDir, "claims", "codex-019cf268.yaml"))
+	if claim.Status != "released" {
+		t.Fatalf("expected derived actor claim to be released, got %q", claim.Status)
 	}
 }
 
@@ -2483,6 +2643,46 @@ func TestRenewUsesWorkboardRedirect(t *testing.T) {
 
 	if eventPaths := mustListYAMLFiles(t, filepath.Join(ticketDir, "events")); len(eventPaths) != 1 {
 		t.Fatalf("expected one renewal event in redirected board, got %d", len(eventPaths))
+	}
+}
+
+func TestRenewResolvesActorFromWorkboardEnv(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Renewed ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected new to succeed, got %d", code)
+	}
+
+	ticketDir := filepath.Join(root, "tickets", "T-0001")
+	writeClaimFixture(t, filepath.Join(ticketDir, "claims", "env-actor.yaml"), "claim_01HR1111111111111111111111", "T-0001", "env-actor", "agent", time.Now().UTC().Add(-15*time.Minute).Truncate(time.Second).Format(time.RFC3339), time.Now().UTC().Add(5*time.Minute).Truncate(time.Second).Format(time.RFC3339), []string{"implement"}, "active")
+
+	t.Setenv("WORKBOARD_ACTOR_ID", "env-actor")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"renew", root, "T-0001"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected renew to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	claim := mustParseClaim(t, filepath.Join(ticketDir, "claims", "env-actor.yaml"))
+	newExpiresAt, err := parser.ParseUTCTimestamp(claim.ExpiresAt)
+	if err != nil {
+		t.Fatalf("parse renewed expires_at: %v", err)
+	}
+	if !newExpiresAt.After(time.Now().UTC().Add(30 * time.Minute)) {
+		t.Fatalf("expected renewed expiry to move forward, got %s", newExpiresAt)
+	}
+
+	eventPaths := mustListYAMLFiles(t, filepath.Join(ticketDir, "events"))
+	if len(eventPaths) != 1 {
+		t.Fatalf("expected one renewal event, got %d", len(eventPaths))
+	}
+	event := mustParseEvent(t, eventPaths[0])
+	if event.Actor.ID != "env-actor" {
+		t.Fatalf("expected renewal event to use env actor, got %q", event.Actor.ID)
 	}
 }
 
