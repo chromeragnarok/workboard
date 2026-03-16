@@ -7,6 +7,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - Broad board discovery can stay unclaimed while you scan queues, indexes, or candidate tickets.
 - Once you choose one ticket for non-trivial attention, claim it before deeper ticket reads, `workboard show`, document inspection, claim or event inspection, investigation, analysis, planning, or review.
 - When that claim is for read-only or non-implementation work, pass explicit `--intent` values such as `investigate` or `review`; omitting intent still records `implement`.
+- In normal Codex use, leave `--actor` unset so `claim`, `event`, `renew`, and `release` reuse the default per-thread actor id. Only pass an explicit actor when you intentionally maintain your own parallel-process naming scheme.
 
 ## Commands
 
@@ -82,6 +83,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - `workboard claim [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]...`
   - Default path is `.`.
   - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
+  - Prefer omitting `--actor` in normal Codex runs so the claim uses the default per-thread actor id; set it only when you intentionally need custom parallel-process naming.
   - Defaults `--type` to `agent`.
   - Defaults `--ttl-minutes` from `project.yaml`.
   - Defaults `--intent` to `implement` when none are provided.
@@ -91,6 +93,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - `workboard event [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] --kind <kind> --summary <text> [--payload <key=value>]...`
   - Default path is `.`.
   - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
+  - Prefer omitting `--actor` when the ticket is already using the default claim actor so follow-up events stay on the same per-thread actor id.
   - `--kind` and `--summary` are required.
   - Defaults `--type` to `agent`.
   - `--payload` is repeatable and values are stored as literal strings after the first `=`.
@@ -103,6 +106,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - `workboard renew [path] <ticket-id> [--actor <actor-id>] [--ttl-minutes <minutes>]`
   - Default path is `.`.
   - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
+  - Prefer omitting `--actor` for routine renewals of default-actor claims; set it only when you intentionally claimed under a custom actor name.
   - Defaults `--ttl-minutes` from `project.yaml`.
   - Keeps `claim_id`, `acquired_at`, `actor_type`, and `intent` unchanged.
   - Updates only `expires_at`, never shortening a live claim.
@@ -112,6 +116,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - `workboard release [path] <ticket-id> [--actor <actor-id>]`
   - Default path is `.`.
   - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
+  - Prefer omitting `--actor` for default-actor claims so release resolves the same per-thread actor id automatically.
   - Fails when no actor id can be resolved.
   - Marks the actor's active claim as released.
   - Appends a `claim-released` event.

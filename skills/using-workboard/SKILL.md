@@ -44,6 +44,7 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
 - Keep `ticket.md` compact and agent-readable.
 - Claim a ticket before ticket-specific investigation, analysis, planning, review, or other non-trivial read-only work; do not wait until you are ready to edit files.
 - Only stay unclaimed while doing board-wide discovery or deciding which ticket to take.
+- In normal Codex use, leave `--actor` unset so `claim`, `event`, `renew`, and `release` keep using the default per-thread actor id. Only pass an explicit actor when you intentionally manage your own parallel-process naming scheme.
 - Track ticket dependencies in `ticket.md` frontmatter, not only in prose inside `spec.md` or `plan.md`.
 - Prefer `workboard new ... --depends-on ...` and `workboard edit ... --depends-on ...` for dependency updates when the CLI is available.
 - Prefer new event files over repeated shared-file edits.
@@ -127,6 +128,7 @@ Expect:
 Use it:
 - as soon as you decide a specific ticket is the one you are going to investigate or work on, even if the next step is read-only
 - with explicit non-implementation intents such as `investigate` or `review` when you want the claim to reflect analysis or review work instead of coding
+- leave `--actor` empty in normal Codex runs so the default actor name stays attached to the claim; only set it when you deliberately need a custom actor naming scheme for parallel processes or handoffs
 
 Current defaults:
 - path `.`
@@ -147,6 +149,7 @@ Expect:
 - repeatable `--payload` entries stored as literal string values
 - duplicate payload keys to fail without writing an event
 - the command to fail if no actor id can be resolved or the ticket does not exist
+- prefer leaving `--actor` unset when the ticket is already using the default claim actor so events stay attributed to the same per-thread actor id
 
 ### Release a ticket claim
 
@@ -156,6 +159,7 @@ Expect:
 - the actor's active claim to be marked `released`
 - a `claim-released` event to be appended under `tickets/<id>/events/`
 - the command to fail if no actor id can be resolved or the actor has no active claim on the ticket
+- if the claim used the default actor id, omit `--actor` here too so release resolves the same actor automatically
 
 ### Renew a ticket claim
 
@@ -171,6 +175,7 @@ Current defaults:
 - path `.`
 - actor id from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`
 - ttl minutes from `project.yaml`
+- leave `--actor` unset for routine renewals when the claim was created with the default per-thread actor id; use an explicit actor only for intentionally custom naming schemes
 
 ### Rebuild discovery indexes
 
