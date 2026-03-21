@@ -23,14 +23,60 @@ Current CLI surface:
 - `workboard skill`
 - `workboard validate [path]`
 
-Quick start:
+## Install and adopt
+
+Build the binary, put it on your shell `PATH`, then install the bundled coding-agent guidance:
+
+1. Build the CLI from this checkout.
 
 ```bash
 make build
-workboard version
+```
+
+2. Install it into a directory on your `PATH`.
+
+On macOS the repository ships two explicit install targets:
+
+```bash
 make install-home
+```
+
+Installs to `~/bin/workboard`.
+
+```bash
+sudo make install-local
+```
+
+Installs to `/usr/local/bin/workboard`.
+
+`make install` is intentionally non-defaulting and prints the explicit targets instead of guessing a destination. If you use `make install-home`, make sure `~/bin` is on your `PATH`. For `zsh`, you can add:
+
+```bash
+echo 'export PATH="$HOME/bin:$PATH"' >> ~/.zshrc
+exec zsh
+```
+
+3. Verify that the installed binary is the one your shell will run.
+
+```bash
+command -v workboard
+workboard version
 workboard help
+```
+
+4. Install the bundled `using-workboard` skill for local coding-agent homes.
+
+```bash
 workboard skill
+```
+
+`workboard skill` installs the bundled `using-workboard` guidance into any detected personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`. It does not install the `workboard` binary itself. Existing skill installs prompt before overwrite with `yes`, `no`, and `all`.
+
+5. Start using the installed CLI against a board.
+
+Example session after installation:
+
+```bash
 export WORKBOARD_ACTOR_ID=pairing-sid
 workboard init ./example-board
 workboard new ./example-board "Add passwordless email login" --priority P1
@@ -64,29 +110,11 @@ or:
 
 When `.workboard` is present, `workboard doctor`, `workboard index`, `workboard init`, `workboard new`, `workboard reconcile`, `workboard edit`, `workboard claim`, `workboard event`, `workboard renew`, `workboard release`, `workboard show`, and `workboard validate` operate on the referenced board directory instead of the project root itself.
 
-On macOS you can choose either install path:
-
-```bash
-make install-home
-```
-
-Installs to `~/bin/workboard`.
-
-```bash
-sudo make install-local
-```
-
-Installs to `/usr/local/bin/workboard`.
-
-`make install` is intentionally non-defaulting and will ask you to choose one of the explicit install targets. If you use `install-home`, make sure `~/bin` is on your `PATH`.
-
 `workboard version` and `workboard --version` print the current binary version. When no explicit release version is injected at build time, the binary falls back to the embedded build commit.
 
 `workboard help` prints the current binary version above the top-level command list so you can confirm which build you are running while discovering the supported CLI surface.
 
 `make build VERSION=v0.1.0` injects an explicit release version. Plain `make build` still embeds the build commit and uses that as the displayed version when no release version is provided.
-
-`workboard skill` installs the bundled `using-workboard` skill into any detected personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`. It skips targets where the skill is already installed, reports each detected target, and returns a non-zero exit code if every detected target already has the skill or if none of those supported homes exist.
 
 `workboard index` rebuilds shell-friendly derived views from canonical ticket, claim, and event files. It writes:
 - `indexes/tickets_by_status.json`
