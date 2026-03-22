@@ -122,6 +122,10 @@ workboard skill
 
 If you want to contribute, start with [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and pull request expectations, and read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community behavior standards.
 
+## Versioning
+
+Workboard is currently released under a pre-1.0 SemVer policy. See [CHANGELOG.md](CHANGELOG.md) for release notes and [RELEASING.md](RELEASING.md) for the manual release process and versioning expectations.
+
 ## Current CLI surface
 
 Board and repo commands:
