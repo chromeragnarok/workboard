@@ -118,6 +118,10 @@ workboard skill
 
 `workboard skill` installs the bundled guidance into any detected personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`. It does not install the `workboard` binary itself. Existing skill installs prompt before overwrite with `yes`, `no`, and `all`.
 
+## Contributing
+
+If you want to contribute, start with [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and pull request expectations, and read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community behavior standards.
+
 ## Current CLI surface
 
 Board and repo commands:
