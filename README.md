@@ -16,6 +16,10 @@ The implementation is written in Go and targets macOS, Windows, and Linux with m
 
 Workboard is early, but already usable. The current focus is protocol stability, validation and recovery, claim semantics, and deterministic indexing. The CLI works today for board creation, ticket creation, claims, events, validation, diagnosis, reconciliation, and agent skill installation, but the project should still be treated as evolving infrastructure rather than a locked v1 product.
 
+## AI usage disclosure
+
+Codex was used extensively while developing this project, including implementation, refactoring, and documentation work. Human review, protocol decisions, and verification still matter, but AI-assisted development is a normal part of how Workboard is currently built.
+
 ## Quickstart
 
 Clone the repo, build the binary, and try it against a local example board before deciding whether to install it globally.
@@ -62,6 +66,26 @@ example-board/
   queues/
   templates/
 ```
+
+## Using synced cloud storage
+
+Workboard is intentionally designed to tolerate shared folders and imperfect sync behavior, so it can live in Google Drive, OneDrive, Dropbox, iCloud Drive, or a similar provider. That said, the filesystem protocol is safer than the sync layer: treat cloud sync as eventually consistent, not real time.
+
+Recommended operating habits:
+
+- Put the board in one dedicated shared folder and have every person or agent point at that same board path.
+- Let sync settle after creating or editing canonical files before switching machines or expecting another collaborator to see the change.
+- Avoid editing the same ticket markdown files from two machines at once; append-only event files are much safer than repeated shared-file rewrites.
+- If a provider creates conflict copies or leaves the board in a suspicious state, resolve the canonical files intentionally and then run `workboard validate`, `workboard doctor`, and `workboard reconcile` as needed.
+- Remember that `indexes/*.json` and `queues/*.txt` are derived state. They can be regenerated safely after sync weirdness.
+
+### Concurrent ticket creation warning
+
+`workboard new` currently allocates the next ticket ID by scanning existing `tickets/T-####` directories. If two authors create tickets at nearly the same time before Google Drive or OneDrive has finished syncing the first new ticket, both writers can decide that the same next ID is available.
+
+In practice, that can lead to duplicate `T-####` allocations, provider-generated conflict copies, or a partially merged ticket directory that needs manual cleanup. The safest workflow today is to serialize ticket creation: designate one writer for `workboard new`, or wait for the new ticket directory to sync fully before another author creates the next ticket.
+
+If this race does happen, fix the canonical ticket directories first, keep the intended surviving ticket ID explicit, and then run `workboard validate` before continuing. After canonical files are clean again, regenerate discovery state with `workboard index` or `workboard reconcile`.
 
 ## Install
 
