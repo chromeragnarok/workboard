@@ -303,6 +303,53 @@ func TestNewRejectsDependencyCycle(t *testing.T) {
 	}
 }
 
+func TestNewWritesParentAndUpdatesChildren(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Parent ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected parent ticket creation to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"new", root, "Child ticket", "--parent", "T-0001"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected child ticket creation to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	child := mustParseTicket(t, filepath.Join(root, "tickets", "T-0002", "ticket.md"))
+	if got, want := child.Frontmatter.Parent, "T-0001"; got != want {
+		t.Fatalf("expected child parent %q, got %q", want, got)
+	}
+
+	parent := mustParseTicket(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"))
+	if got, want := strings.Join(parent.Frontmatter.Children, ","), "T-0002"; got != want {
+		t.Fatalf("expected parent children %q, got %q", want, got)
+	}
+}
+
+func TestNewRejectsMissingParent(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"new", root, "Child ticket", "--parent", "T-9999"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected new to fail for missing parent, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), `parent ticket "T-9999" does not exist`) {
+		t.Fatalf("expected missing parent error, got %q", stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "tickets", "T-0001")); !os.IsNotExist(err) {
+		t.Fatalf("expected ticket directory not to be created, stat err=%v", err)
+	}
+}
+
 func TestEditReplacesDependenciesAndUpdatesTimestamp(t *testing.T) {
 	root := t.TempDir()
 	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
@@ -366,6 +413,77 @@ func TestEditRejectsMissingDependency(t *testing.T) {
 	}
 }
 
+func TestEditReparentsChildAndUpdatesParentChildren(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"Original parent", "New parent", "Child ticket"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected ticket creation to succeed, got %d", code)
+		}
+	}
+	if code := app.Run([]string{"edit", root, "T-0003", "--parent", "T-0001"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected initial parent assignment to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"edit", root, "T-0003", "--parent", "T-0002"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected reparent to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	child := mustParseTicket(t, filepath.Join(root, "tickets", "T-0003", "ticket.md"))
+	if got, want := child.Frontmatter.Parent, "T-0002"; got != want {
+		t.Fatalf("expected child parent %q, got %q", want, got)
+	}
+
+	originalParent := mustParseTicket(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"))
+	if len(originalParent.Frontmatter.Children) != 0 {
+		t.Fatalf("expected original parent children to be cleared, got %#v", originalParent.Frontmatter.Children)
+	}
+
+	newParent := mustParseTicket(t, filepath.Join(root, "tickets", "T-0002", "ticket.md"))
+	if got, want := strings.Join(newParent.Frontmatter.Children, ","), "T-0003"; got != want {
+		t.Fatalf("expected new parent children %q, got %q", want, got)
+	}
+}
+
+func TestEditClearParentRemovesChildFromParent(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"Parent ticket", "Child ticket"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected ticket creation to succeed, got %d", code)
+		}
+	}
+	if code := app.Run([]string{"edit", root, "T-0002", "--parent", "T-0001"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected initial parent assignment to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"edit", root, "T-0002", "--clear-parent"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected clear parent to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	child := mustParseTicket(t, filepath.Join(root, "tickets", "T-0002", "ticket.md"))
+	if child.Frontmatter.Parent != "" {
+		t.Fatalf("expected child parent to be cleared, got %q", child.Frontmatter.Parent)
+	}
+
+	parent := mustParseTicket(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"))
+	if len(parent.Frontmatter.Children) != 0 {
+		t.Fatalf("expected parent children to be cleared, got %#v", parent.Frontmatter.Children)
+	}
+}
+
 func TestEditRejectsDependencyCycle(t *testing.T) {
 	root := t.TempDir()
 	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
@@ -394,6 +512,37 @@ func TestEditRejectsDependencyCycle(t *testing.T) {
 	ticket := mustParseTicket(t, filepath.Join(root, "tickets", "T-0003", "ticket.md"))
 	if len(ticket.Frontmatter.Dependencies) != 0 {
 		t.Fatalf("expected dependency list to remain unchanged, got %#v", ticket.Frontmatter.Dependencies)
+	}
+}
+
+func TestEditRejectsParentCycle(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"Parent ticket", "Child ticket"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected ticket creation to succeed, got %d", code)
+		}
+	}
+	if code := app.Run([]string{"edit", root, "T-0002", "--parent", "T-0001"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected initial parent assignment to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"edit", root, "T-0001", "--parent", "T-0002"}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected edit to fail for parent cycle, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), "parent cycle detected") {
+		t.Fatalf("expected parent cycle error, got %q", stderr.String())
+	}
+
+	parent := mustParseTicket(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"))
+	if parent.Frontmatter.Parent != "" {
+		t.Fatalf("expected parent ticket to remain without a parent, got %q", parent.Frontmatter.Parent)
 	}
 }
 
@@ -1336,6 +1485,38 @@ func TestShowIgnoresExpiredClaims(t *testing.T) {
 	} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("expected expired-claim output to contain %q, got %q", expected, output)
+		}
+	}
+}
+
+func TestShowRendersParentAndChildren(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Parent ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected parent ticket creation to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Child ticket", "--parent", "T-0001"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected child ticket creation to succeed, got %d", code)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"show", root, "T-0001"}, &stdout, &stderr)
+	if exitCode != 0 {
+		t.Fatalf("expected show to succeed, got exit code %d stderr=%q", exitCode, stderr.String())
+	}
+
+	output := stdout.String()
+	for _, expected := range []string{
+		"ticket: T-0001",
+		"parent: none",
+		"children:",
+		"T-0002",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("expected show output to contain %q, got %q", expected, output)
 		}
 	}
 }
@@ -2932,6 +3113,86 @@ func TestValidateRejectsDependencyCycles(t *testing.T) {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("expected output to contain %q, got %q", expected, output)
 		}
+	}
+}
+
+func TestValidateRejectsMissingParentTicket(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+	if code := app.Run([]string{"new", root, "Child ticket"}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected ticket creation to succeed, got %d", code)
+	}
+
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"), "parent: null", "parent: T-9999")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"validate", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected validate to fail for missing parent, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), `parent ticket "T-9999" does not exist`) {
+		t.Fatalf("expected missing parent error, got %q", stderr.String())
+	}
+}
+
+func TestValidateRejectsParentCycles(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"First ticket", "Second ticket"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected ticket creation to succeed, got %d", code)
+		}
+	}
+
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0001", "ticket.md"), "parent: null", "parent: T-0002")
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0002", "ticket.md"), "parent: null", "parent: T-0001")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"validate", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected validate to fail for parent cycles, got exit code %d", exitCode)
+	}
+
+	output := stderr.String()
+	for _, expected := range []string{
+		filepath.Join("tickets", "T-0001", "ticket.md") + ": parent cycle detected",
+		filepath.Join("tickets", "T-0002", "ticket.md") + ": parent cycle detected",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("expected output to contain %q, got %q", expected, output)
+		}
+	}
+}
+
+func TestValidateRejectsChildrenMirrorDrift(t *testing.T) {
+	root := t.TempDir()
+	if code := app.Run([]string{"init", root}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("expected init to succeed, got %d", code)
+	}
+
+	for _, title := range []string{"Parent ticket", "Child ticket"} {
+		if code := app.Run([]string{"new", root, title}, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+			t.Fatalf("expected ticket creation to succeed, got %d", code)
+		}
+	}
+
+	replaceInFile(t, filepath.Join(root, "tickets", "T-0002", "ticket.md"), "parent: null", "parent: T-0001")
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := app.Run([]string{"validate", root}, &stdout, &stderr)
+	if exitCode != 1 {
+		t.Fatalf("expected validate to fail for children mirror drift, got exit code %d", exitCode)
+	}
+	if !strings.Contains(stderr.String(), `children must mirror canonical child parent links`) {
+		t.Fatalf("expected children mirror drift error, got %q", stderr.String())
 	}
 }
 

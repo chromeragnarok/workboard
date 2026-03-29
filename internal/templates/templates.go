@@ -49,6 +49,7 @@ type TicketScaffoldData struct {
 	Requester    string
 	Timestamp    string
 	Dependencies []string
+	Parent       string
 }
 
 func TicketFiles(data TicketScaffoldData) map[string][]byte {
@@ -73,6 +74,7 @@ func TicketFiles(data TicketScaffoldData) map[string][]byte {
 			Labels:       []string{},
 			Dependencies: data.Dependencies,
 			BlockedBy:    []string{},
+			Parent:       data.Parent,
 			Children:     []string{},
 			Spec:         "spec.md",
 			Plan:         "plan.md",

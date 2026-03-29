@@ -31,6 +31,8 @@ type projectedTicket struct {
 	Status         string           `json:"status"`
 	Priority       string           `json:"priority"`
 	Dependencies   []string         `json:"dependencies"`
+	Parent         string           `json:"parent"`
+	Children       []string         `json:"children"`
 	Ready          bool             `json:"ready"`
 	BlockedReasons []string         `json:"blocked_reasons"`
 	ActiveClaims   []projectedClaim `json:"active_claims"`
@@ -352,6 +354,8 @@ func loadProjectedTicket(root string, ticketDir string) (*projectedTicket, error
 		Status:       document.Frontmatter.Status,
 		Priority:     document.Frontmatter.Priority,
 		Dependencies: append([]string(nil), document.Frontmatter.Dependencies...),
+		Parent:       strings.TrimSpace(document.Frontmatter.Parent),
+		Children:     append([]string(nil), document.Frontmatter.Children...),
 		UpdatedAt:    document.Frontmatter.UpdatedAt,
 		Summary:      document.Summary,
 		BlockedBy:    append([]string(nil), document.Frontmatter.BlockedBy...),
@@ -743,6 +747,21 @@ func renderTicket(ticket projectedTicket) string {
 		lines = append(lines, "dependencies:")
 		for _, dependency := range ticket.DependencyStates {
 			lines = append(lines, fmt.Sprintf("  - %s (%s)", dependency.TicketID, dependency.Status))
+		}
+	}
+
+	if strings.TrimSpace(ticket.Parent) == "" {
+		lines = append(lines, "parent: none")
+	} else {
+		lines = append(lines, "parent: "+ticket.Parent)
+	}
+
+	if len(ticket.Children) == 0 {
+		lines = append(lines, "children: none")
+	} else {
+		lines = append(lines, "children:")
+		for _, childID := range ticket.Children {
+			lines = append(lines, "  - "+childID)
 		}
 	}
 

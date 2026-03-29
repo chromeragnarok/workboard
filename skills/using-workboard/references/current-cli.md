@@ -67,19 +67,25 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
   - Default path is `.`.
   - Creates the board scaffold at the board root or redirected board from `.workboard`.
   - Refuses to overwrite existing canonical files.
-- `workboard new [path] <title> [--priority <priority>] [--depends-on <ticket-id>]...`
+- `workboard new [path] <title> [--priority <priority>] [--parent <ticket-id>] [--depends-on <ticket-id>]...`
   - Default path is `.`.
   - Default priority is `P2`.
   - Reads allowed priorities from `project.yaml` and fails on unknown values.
   - Allocates the next ticket ID from existing `tickets/T-####` directories.
+  - If `--parent` is set, the referenced ticket must already exist.
+  - Stores the relationship canonically on the child ticket's `parent` field and synchronizes the parent's `children` mirror.
+  - Fails if the resulting parent graph would contain a cycle.
   - Each dependency ticket must already exist.
   - Duplicate dependency IDs are normalized away and stored in lexical order.
   - Fails if the resulting dependency graph would contain a cycle.
-- `workboard edit [path] <ticket-id> --depends-on <ticket-id>...`
+- `workboard edit [path] <ticket-id> [--depends-on <ticket-id>...] [--parent <ticket-id> | --clear-parent]`
   - Default path is `.`.
-  - Replaces the ticket's `dependencies` list with the provided values.
+  - Replaces the ticket's `dependencies` list when `--depends-on` is provided.
+  - Sets the ticket's canonical `parent` field when `--parent` is provided.
+  - Clears the ticket's canonical `parent` field when `--clear-parent` is provided.
+  - Synchronizes the old and new parent tickets' `children` mirrors when a relationship changes.
   - Refreshes `updated_at`.
-  - Fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle.
+  - Fails if the target ticket is missing, any referenced ticket is missing, both parent flags are provided, or the resulting dependency or parent graph would contain a cycle.
 - `workboard claim [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] [--ttl-minutes <minutes>] [--intent <value>]...`
   - Default path is `.`.
   - Actor id resolves from `--actor`, `WORKBOARD_ACTOR_ID`, or in Codex `CODEX_THREAD_ID` as `codex-<thread8>`.
@@ -124,7 +130,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
   - Default path is `.`.
   - Reads canonical ticket, claim, and event files directly and does not require prebuilt indexes.
   - Recommended after claiming when it is part of ticket-specific investigation rather than broad board triage.
-  - Prints a compact summary with dependency status, derived readiness, winning or contested implementation claim state, linked document paths, and recent events.
+  - Prints a compact summary with dependency status, parent and child relationships, derived readiness, winning or contested implementation claim state, linked document paths, and recent events.
 - `workboard skill`
   - Takes no positional arguments.
   - Detects supported personal agent homes at `~/.agents`, `~/.codex`, and `~/.claude`.
@@ -145,6 +151,15 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - `workboard new` and `workboard edit` normalize duplicate dependency IDs into lexical order.
 - Dependency targets must already exist.
 - `workboard new`, `workboard edit`, and `workboard validate` reject dependency cycles.
+
+## Parent-Child Tracking
+
+- Parent-child relationships are tracked in `ticket.md` frontmatter too.
+- The child ticket's `parent` field is canonical.
+- The parent ticket's `children` list is a synchronized mirror for inspection and `workboard show`.
+- Parent targets must already exist.
+- `workboard new`, `workboard edit`, and `workboard validate` reject parent cycles.
+- `workboard validate` reports drift when stored `children` values do not match the child tickets that point at that parent.
 
 ## Path Resolution
 
@@ -170,6 +185,7 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - duplicate agent IDs and ticket IDs
 - ticket status and priority membership against `project.yaml`
 - dependency target existence and dependency cycle detection
+- parent target existence, parent cycle detection, and child-mirror drift detection
 - `spec`, `plan`, and `result` path sanity
 - matching `ticket_id` values in linked markdown docs
 - UTC timestamp parsing for tickets, claims, and events

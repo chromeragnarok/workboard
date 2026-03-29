@@ -75,7 +75,7 @@ func RunWithResolvedVersionAndIO(args []string, stdin io.Reader, stdout io.Write
 		}
 		return 0
 	case cli.CommandEdit:
-		if err := runEdit(command.Path, command.TicketID, command.Dependencies, stdout, stderr); err != nil {
+		if err := runEdit(command.Path, command.TicketID, command.Dependencies, command.ParentTicketID, command.ClearParent, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -90,7 +90,7 @@ func RunWithResolvedVersionAndIO(args []string, stdin io.Reader, stdout io.Write
 		}
 		return 0
 	case cli.CommandNew:
-		if err := runNew(command.Path, command.Title, command.Priority, command.Dependencies, stdout, stderr); err != nil {
+		if err := runNew(command.Path, command.Title, command.Priority, command.Dependencies, command.ParentTicketID, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -204,7 +204,7 @@ func runValidate(root string, stdout io.Writer, stderr io.Writer) error {
 	return fmt.Errorf("validation failed")
 }
 
-func runNew(root string, title string, priority string, dependencies []string, stdout io.Writer, stderr io.Writer) error {
+func runNew(root string, title string, priority string, dependencies []string, parentTicketID string, stdout io.Writer, stderr io.Writer) error {
 	absRoot, err := resolveBoardRoot(root)
 	if err != nil {
 		return err
@@ -236,6 +236,10 @@ func runNew(root string, title string, priority string, dependencies []string, s
 	if err := validateDependencies(ticketID, dependencies, tickets); err != nil {
 		return err
 	}
+	parentTicketID = strings.TrimSpace(parentTicketID)
+	if err := validateParent(ticketID, parentTicketID, tickets); err != nil {
+		return err
+	}
 
 	graph := dependencyGraph(tickets)
 	graph[ticketID] = dependencies
@@ -251,8 +255,12 @@ func runNew(root string, title string, priority string, dependencies []string, s
 		Requester:    "human-requester",
 		Timestamp:    timestamp,
 		Dependencies: dependencies,
+		Parent:       parentTicketID,
 	}))
 	if err != nil {
+		return err
+	}
+	if err := syncParentChildren(absRoot, tickets, ticketID, "", parentTicketID, timestamp); err != nil {
 		return err
 	}
 
@@ -260,7 +268,7 @@ func runNew(root string, title string, priority string, dependencies []string, s
 	return nil
 }
 
-func runEdit(root string, ticketID string, dependencies []string, stdout io.Writer, stderr io.Writer) error {
+func runEdit(root string, ticketID string, dependencies []string, parentTicketID string, clearParent bool, stdout io.Writer, stderr io.Writer) error {
 	absRoot, err := resolveBoardRoot(root)
 	if err != nil {
 		return err
@@ -280,6 +288,16 @@ func runEdit(root string, ticketID string, dependencies []string, stdout io.Writ
 	if err := validateDependencies(ticketID, dependencies, tickets); err != nil {
 		return err
 	}
+	parentTicketID = strings.TrimSpace(parentTicketID)
+	nextParentID := strings.TrimSpace(frontmatter.Parent)
+	if clearParent {
+		nextParentID = ""
+	} else if parentTicketID != "" {
+		nextParentID = parentTicketID
+	}
+	if err := validateParent(ticketID, nextParentID, tickets); err != nil {
+		return err
+	}
 
 	graph := dependencyGraph(tickets)
 	graph[ticketID] = dependencies
@@ -292,9 +310,16 @@ func runEdit(root string, ticketID string, dependencies []string, stdout io.Writ
 		return err
 	}
 
+	timestamp := time.Now().UTC().Format(time.RFC3339)
+	previousParentID := strings.TrimSpace(frontmatter.Parent)
 	frontmatter.Dependencies = dependencies
-	frontmatter.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	frontmatter.Parent = nextParentID
+	frontmatter.UpdatedAt = timestamp
 	if err := fsstore.WriteTicketMarkdown(absRoot, ticketID, workboardtemplates.RenderTicketMarkdown(frontmatter, body)); err != nil {
+		return err
+	}
+	tickets[ticketID] = frontmatter
+	if err := syncParentChildren(absRoot, tickets, ticketID, previousParentID, nextParentID, timestamp); err != nil {
 		return err
 	}
 
@@ -404,6 +429,24 @@ func validateDependencies(ticketID string, dependencies []string, tickets map[st
 	return nil
 }
 
+func validateParent(ticketID string, parentTicketID string, tickets map[string]model.TicketFrontmatter) error {
+	if parentTicketID == "" {
+		return nil
+	}
+	if _, exists := tickets[parentTicketID]; !exists {
+		return fmt.Errorf("parent ticket %q does not exist", parentTicketID)
+	}
+
+	graph := parentGraph(tickets)
+	graph[ticketID] = parentTicketID
+	cyclicTickets := model.TicketsInParentCycles(graph)
+	if len(cyclicTickets) > 0 {
+		return fmt.Errorf("parent cycle detected involving %s", cyclicTickets[0])
+	}
+
+	return nil
+}
+
 func dependencyGraph(tickets map[string]model.TicketFrontmatter) map[string][]string {
 	graph := make(map[string][]string, len(tickets))
 	for ticketID, ticket := range tickets {
@@ -417,5 +460,62 @@ func validateDependencyGraph(graph map[string][]string) error {
 	if len(cyclicTickets) > 0 {
 		return fmt.Errorf("dependency cycle detected involving %s", cyclicTickets[0])
 	}
+	return nil
+}
+
+func parentGraph(tickets map[string]model.TicketFrontmatter) map[string]string {
+	graph := make(map[string]string, len(tickets))
+	for ticketID, ticket := range tickets {
+		graph[ticketID] = strings.TrimSpace(ticket.Parent)
+	}
+	return graph
+}
+
+func syncParentChildren(root string, tickets map[string]model.TicketFrontmatter, childID string, previousParentID string, nextParentID string, timestamp string) error {
+	if previousParentID == nextParentID {
+		return nil
+	}
+	if previousParentID != "" {
+		if err := updateParentChildren(root, tickets, previousParentID, childID, false, timestamp); err != nil {
+			return err
+		}
+	}
+	if nextParentID != "" {
+		if err := updateParentChildren(root, tickets, nextParentID, childID, true, timestamp); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func updateParentChildren(root string, tickets map[string]model.TicketFrontmatter, parentTicketID string, childID string, add bool, timestamp string) error {
+	parent, exists := tickets[parentTicketID]
+	if !exists {
+		return fmt.Errorf("parent ticket %q does not exist", parentTicketID)
+	}
+
+	body, err := loadTicketBody(root, parentTicketID)
+	if err != nil {
+		return err
+	}
+
+	if add {
+		parent.Children = model.NormalizeChildren(append(parent.Children, childID))
+	} else {
+		children := make([]string, 0, len(parent.Children))
+		for _, currentChildID := range parent.Children {
+			if strings.TrimSpace(currentChildID) == childID {
+				continue
+			}
+			children = append(children, currentChildID)
+		}
+		parent.Children = model.NormalizeChildren(children)
+	}
+	parent.UpdatedAt = timestamp
+
+	if err := fsstore.WriteTicketMarkdown(root, parentTicketID, workboardtemplates.RenderTicketMarkdown(parent, body)); err != nil {
+		return err
+	}
+	tickets[parentTicketID] = parent
 	return nil
 }

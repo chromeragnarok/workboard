@@ -164,8 +164,8 @@ Board and repo commands:
 
 Ticket and workflow commands:
 
-- `workboard new [path] "Title" [--priority P1] [--depends-on T-0001]...`
-- `workboard edit [path] <ticket-id> --depends-on T-0001...`
+- `workboard new [path] "Title" [--priority P1] [--parent T-0001] [--depends-on T-0001]...`
+- `workboard edit [path] <ticket-id> [--depends-on T-0001]... [--parent T-0002 | --clear-parent]`
 - `workboard show [path] <ticket-id>`
 - `workboard claim [path] <ticket-id> [--actor <actor-id>] [--type <agent|human>] [--ttl-minutes 45] [--intent implement]...`
 - `workboard renew [path] <ticket-id> [--actor <actor-id>] [--ttl-minutes 45]`
@@ -181,15 +181,15 @@ Agent integration:
 ### Core command behavior
 
 - `init` creates `project.yaml`, `agents/`, `tickets/`, `indexes/`, `queues/`, and `templates/` with default `ticket.md`, `spec.md`, `plan.md`, `result.md`, and `agent.yaml`.
-- `new` creates the next `T-####` ticket directory with `ticket.md`, `spec.md`, `plan.md`, `result.md`, and empty `claims/` and `events/` directories. It defaults to `status: backlog` and `priority: P2`, and it normalizes optional `--depends-on` entries.
-- `edit` currently replaces a ticket's dependency list from repeatable `--depends-on` flags, updates `updated_at`, rejects missing dependency tickets, and rejects dependency cycles.
-- `show` renders a compact single-ticket summary from canonical files, including dependency state, readiness, linked documents, active claims, contested claim state, and recent events.
+- `new` creates the next `T-####` ticket directory with `ticket.md`, `spec.md`, `plan.md`, `result.md`, and empty `claims/` and `events/` directories. It defaults to `status: backlog` and `priority: P2`, normalizes optional `--depends-on` entries, and can attach the new ticket to an existing parent with `--parent`.
+- `edit` replaces a ticket's dependency list from repeatable `--depends-on` flags, can set or clear the ticket's parent relationship with `--parent` or `--clear-parent`, refreshes `updated_at`, rejects missing referenced tickets, and rejects dependency or parent cycles.
+- `show` renders a compact single-ticket summary from canonical files, including dependency state, parent and child relationships, readiness, linked documents, active claims, contested claim state, and recent events.
 - `claim` creates or replaces the caller's claim file, defaults `--type` to `agent`, defaults `--ttl-minutes` from `project.yaml`, defaults `--intent` to `implement`, appends a `claim-acquired` event, and returns non-zero when the actor cannot be resolved or when the claim loses to an existing active implementation claim.
 - `renew` extends an existing active claim without changing `claim_id`, `acquired_at`, `actor_type`, or `intent`, appends a `claim-renewed` event, and returns non-zero when the actor has no active claim, the claim is expired, or the implementation claim is no longer winning.
 - `release` marks the caller's active claim as `released`, appends a `claim-released` event, and returns non-zero when the actor cannot be resolved or has no active claim on the ticket.
 - `event` appends one canonical event file, requires `--kind` and `--summary`, accepts repeatable `--payload <key=value>` flags, rejects duplicate payload keys without writing, and leaves `ticket.md`, claim files, and derived indexes unchanged.
 - `index` rebuilds derived discovery files from canonical ticket, claim, and event files only.
-- `validate` checks YAML and frontmatter parseability, duplicate IDs, status and priority membership, dependency references, dependency cycles, ticket document references, and claim or event timestamps.
+- `validate` checks YAML and frontmatter parseability, duplicate IDs, status and priority membership, dependency references, dependency cycles, parent references, parent cycles, parent/child mirror drift, ticket document references, and claim or event timestamps.
 - `doctor` inspects canonical protocol health and derived board health without mutating files. It reports validation failures, contested active implementation claims, expired claims still marked `active`, and missing or stale derived files.
 - `reconcile` validates canonical files first, normalizes expired or losing implementation claims when appropriate, rewrites derived discovery files when needed, and does not edit `ticket.md` status automatically.
 
@@ -246,6 +246,14 @@ Expired claims are treated as inactive for discovery views without mutating cano
 - Every `--depends-on` ticket must already exist.
 - `workboard new` and `workboard edit` reject dependency cycles.
 - Dependency lists are normalized by trimming duplicates and sorting ticket IDs.
+
+### Parent-child rules
+
+- `--parent` must reference an existing ticket.
+- The child ticket's `parent` field is canonical.
+- The parent ticket's `children` list is a synchronized mirror for inspection and `show` output.
+- `workboard new`, `workboard edit`, and `workboard validate` reject parent cycles.
+- `workboard validate` reports drift when stored `children` values do not match the child tickets that point at that parent.
 
 ## License
 
