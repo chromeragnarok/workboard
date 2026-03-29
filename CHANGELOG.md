@@ -7,6 +7,23 @@ pre-1.0 expectations. Until `1.0.0`, minor releases may still include breaking
 changes when the file protocol or CLI contract needs to evolve, but those
 changes should be called out clearly.
 
+## [v0.2.0] - 2026-03-28
+
+### Added
+
+- Explicit parent-child ticket relationship workflows with `workboard new
+  --parent`, `workboard edit --parent`, and `workboard edit --clear-parent`
+- Canonical child-side `parent` tracking with synchronized parent `children`
+  mirrors in `ticket.md`
+- `workboard show` output for parent and child relationships
+
+### Changed
+
+- `workboard validate` now rejects missing parent tickets, parent cycles, and
+  parent-child mirror drift
+- The bundled `using-workboard` skill and README now document the parent-child
+  relationship model and CLI workflows
+
 ## [v0.1.0] - 2026-03-22
 
 ### Added
