@@ -31,6 +31,8 @@ type Command struct {
 	TicketID       string
 	Priority       string
 	Dependencies   []string
+	ParentTicketID string
+	ClearParent    bool
 	ActorID        string
 	ActorType      string
 	EventKind      string
@@ -108,6 +110,12 @@ func parseNewCommand(args []string) (Command, error) {
 			}
 			command.Dependencies = append(command.Dependencies, args[idx+1])
 			idx++
+		case "--parent":
+			if idx+1 >= len(args) {
+				return Command{}, newUsageError()
+			}
+			command.ParentTicketID = args[idx+1]
+			idx++
 		default:
 			if strings.HasPrefix(arg, "--") {
 				return Command{}, newUsageError()
@@ -146,6 +154,14 @@ func parseEditCommand(args []string) (Command, error) {
 			}
 			command.Dependencies = append(command.Dependencies, args[idx+1])
 			idx++
+		case "--parent":
+			if idx+1 >= len(args) {
+				return Command{}, editUsageError()
+			}
+			command.ParentTicketID = args[idx+1]
+			idx++
+		case "--clear-parent":
+			command.ClearParent = true
 		default:
 			if strings.HasPrefix(arg, "--") {
 				return Command{}, editUsageError()
@@ -164,7 +180,13 @@ func parseEditCommand(args []string) (Command, error) {
 		return Command{}, editUsageError()
 	}
 
-	if strings.TrimSpace(command.TicketID) == "" || len(command.Dependencies) == 0 {
+	if strings.TrimSpace(command.TicketID) == "" {
+		return Command{}, editUsageError()
+	}
+	if command.ClearParent && strings.TrimSpace(command.ParentTicketID) != "" {
+		return Command{}, editUsageError()
+	}
+	if len(command.Dependencies) == 0 && strings.TrimSpace(command.ParentTicketID) == "" && !command.ClearParent {
 		return Command{}, editUsageError()
 	}
 
@@ -496,11 +518,11 @@ func usageError() error {
 }
 
 func newUsageError() error {
-	return fmt.Errorf("usage: workboard new [path] <title> [--priority <priority>] [--depends-on <ticket-id>]")
+	return fmt.Errorf("usage: workboard new [path] <title> [--priority <priority>] [--parent <ticket-id>] [--depends-on <ticket-id>]")
 }
 
 func editUsageError() error {
-	return fmt.Errorf("usage: workboard edit [path] <ticket-id> --depends-on <ticket-id>")
+	return fmt.Errorf("usage: workboard edit [path] <ticket-id> [--depends-on <ticket-id>] [--parent <ticket-id> | --clear-parent]")
 }
 
 func claimUsageError() error {

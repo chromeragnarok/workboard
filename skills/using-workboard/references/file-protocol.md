@@ -33,6 +33,8 @@ tickets/T-0001/
 ## Ticket Field Expectations
 
 - `ticket.md` frontmatter fields: `id`, `title`, `status`, `priority`, `created_at`, `updated_at`, `requester`, `owner`, `labels`, `dependencies`, `blocked_by`, `parent`, `children`, `spec`, `plan`, `result`
+- `parent` is canonical on the child ticket and should point to one existing parent ticket or be null
+- `children` is a synchronized mirror on the parent ticket and should match the set of child tickets whose canonical `parent` points at that parent
 - `spec.md`, `plan.md`, and `result.md` frontmatter fields: `ticket_id`, `title`
 - machine-readable timestamps should be UTC RFC3339
 - `spec`, `plan`, and `result` should stay inside the ticket directory and usually point to `spec.md`, `plan.md`, and `result.md`
@@ -81,6 +83,8 @@ payload:
 
 - Change only the canonical files that are necessary.
 - Keep `ticket.md` short and easy to scan.
+- Treat the child ticket's `parent` field as the source of truth if you are repairing parent-child relationships manually.
+- If you edit a canonical `parent` value manually, update the parent's `children` mirror in the same repair and keep it sorted.
 - Use explicit, safe writes when replacing single-owner files.
 - When in doubt, append a new event file instead of rewriting shared history.
 - Run `workboard validate [path]` after manual edits when the CLI is available.

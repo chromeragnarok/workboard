@@ -28,6 +28,8 @@ type validator struct {
 	seenAgentIDs       map[string]string
 	seenTicketID       map[string]string
 	ticketDependencies map[string][]string
+	ticketParents      map[string]string
+	ticketChildren     map[string][]string
 }
 
 func Root(root string) ([]Problem, error) {
@@ -43,12 +45,15 @@ func Root(root string) ([]Problem, error) {
 		seenAgentIDs:       make(map[string]string),
 		seenTicketID:       make(map[string]string),
 		ticketDependencies: make(map[string][]string),
+		ticketParents:      make(map[string]string),
+		ticketChildren:     make(map[string][]string),
 	}
 
 	v.validateProject()
 	v.validateAgents()
 	v.validateTickets()
 	v.validateTicketDependencies()
+	v.validateTicketParents()
 
 	sort.Slice(v.problems, func(i, j int) bool {
 		if v.problems[i].Path == v.problems[j].Path {
@@ -207,6 +212,8 @@ func (v *validator) validateTicketFrontmatter(relPath string, frontmatter model.
 	} else {
 		v.seenTicketID[frontmatter.ID] = relPath
 		v.ticketDependencies[frontmatter.ID] = model.NormalizeDependencies(frontmatter.Dependencies)
+		v.ticketParents[frontmatter.ID] = strings.TrimSpace(frontmatter.Parent)
+		v.ticketChildren[frontmatter.ID] = model.NormalizeChildren(frontmatter.Children)
 	}
 
 	if strings.TrimSpace(frontmatter.Title) == "" {
@@ -228,6 +235,12 @@ func (v *validator) validateTicketFrontmatter(relPath string, frontmatter model.
 	for _, dependency := range frontmatter.Dependencies {
 		if strings.TrimSpace(dependency) == "" {
 			v.add(relPath, "dependencies must not contain empty values")
+			break
+		}
+	}
+	for _, childID := range frontmatter.Children {
+		if strings.TrimSpace(childID) == "" {
+			v.add(relPath, "children must not contain empty values")
 			break
 		}
 	}
@@ -269,6 +282,38 @@ func (v *validator) validateTicketDependencies() {
 	}
 }
 
+func (v *validator) validateTicketParents() {
+	expectedChildren := make(map[string][]string, len(v.ticketParents))
+
+	for ticketID, parentTicketID := range v.ticketParents {
+		relPath, ok := v.seenTicketID[ticketID]
+		if !ok || parentTicketID == "" {
+			continue
+		}
+
+		if _, exists := v.seenTicketID[parentTicketID]; !exists {
+			v.add(relPath, fmt.Sprintf("parent ticket %q does not exist", parentTicketID))
+			continue
+		}
+
+		expectedChildren[parentTicketID] = append(expectedChildren[parentTicketID], ticketID)
+	}
+
+	for _, ticketID := range model.TicketsInParentCycles(v.ticketParents) {
+		if relPath, ok := v.seenTicketID[ticketID]; ok {
+			v.add(relPath, "parent cycle detected")
+		}
+	}
+
+	for ticketID, relPath := range v.seenTicketID {
+		wantChildren := model.NormalizeChildren(expectedChildren[ticketID])
+		gotChildren := model.NormalizeChildren(v.ticketChildren[ticketID])
+		if !stringSlicesEqual(gotChildren, wantChildren) {
+			v.add(relPath, "children must mirror canonical child parent links")
+		}
+	}
+}
+
 func (v *validator) validateLinkedMarkdown(relPath string, ticketID string) {
 	data, ok := v.readFile(relPath)
 	if !ok {
@@ -290,6 +335,18 @@ func (v *validator) validateLinkedMarkdown(relPath string, ticketID string) {
 	if strings.TrimSpace(document.Title) == "" {
 		v.add(relPath, "title is required")
 	}
+}
+
+func stringSlicesEqual(left []string, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for idx := range left {
+		if left[idx] != right[idx] {
+			return false
+		}
+	}
+	return true
 }
 
 func (v *validator) validateClaims(ticketDir string, ticketID string) {

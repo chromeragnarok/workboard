@@ -6,20 +6,28 @@ import (
 )
 
 func NormalizeDependencies(dependencies []string) []string {
-	seen := make(map[string]struct{}, len(dependencies))
-	normalized := make([]string, 0, len(dependencies))
+	return normalizeTicketIDs(dependencies)
+}
 
-	for _, dependency := range dependencies {
-		dependency = strings.TrimSpace(dependency)
-		if dependency == "" {
+func NormalizeChildren(children []string) []string {
+	return normalizeTicketIDs(children)
+}
+
+func normalizeTicketIDs(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	normalized := make([]string, 0, len(values))
+
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
 			continue
 		}
-		if _, exists := seen[dependency]; exists {
+		if _, exists := seen[value]; exists {
 			continue
 		}
 
-		seen[dependency] = struct{}{}
-		normalized = append(normalized, dependency)
+		seen[value] = struct{}{}
+		normalized = append(normalized, value)
 	}
 
 	sort.Strings(normalized)
@@ -60,6 +68,41 @@ func TicketsInDependencyCycles(graph map[string][]string) []string {
 		}
 
 		walk(start)
+	}
+
+	return sortedSetKeys(cyclic)
+}
+
+func TicketsInParentCycles(parents map[string]string) []string {
+	cyclic := make(map[string]struct{})
+	ticketIDs := make([]string, 0, len(parents))
+	for ticketID := range parents {
+		ticketIDs = append(ticketIDs, ticketID)
+	}
+	sort.Strings(ticketIDs)
+
+	for _, start := range ticketIDs {
+		pathIndex := map[string]int{start: 0}
+		path := []string{start}
+		current := start
+
+		for {
+			parentID := strings.TrimSpace(parents[current])
+			if parentID == "" {
+				break
+			}
+
+			if idx, exists := pathIndex[parentID]; exists {
+				for _, ticketID := range path[idx:] {
+					cyclic[ticketID] = struct{}{}
+				}
+				break
+			}
+
+			pathIndex[parentID] = len(path)
+			path = append(path, parentID)
+			current = parentID
+		}
 	}
 
 	return sortedSetKeys(cyclic)

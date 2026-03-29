@@ -62,6 +62,22 @@ func TestParseNewAcceptsRepeatedDependsOnFlags(t *testing.T) {
 	}
 }
 
+func TestParseNewAcceptsParentFlag(t *testing.T) {
+	command, err := Parse([]string{
+		"new",
+		"./example-board",
+		"Add passwordless email login",
+		"--parent", "T-0001",
+	})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.ParentTicketID != "T-0001" {
+		t.Fatalf("expected parent ticket id T-0001, got %q", command.ParentTicketID)
+	}
+}
+
 func TestParseEditAcceptsPathTicketIDAndDependencies(t *testing.T) {
 	command, err := Parse([]string{
 		"edit",
@@ -85,6 +101,56 @@ func TestParseEditAcceptsPathTicketIDAndDependencies(t *testing.T) {
 	}
 	if len(command.Dependencies) != 2 {
 		t.Fatalf("expected two dependencies, got %d", len(command.Dependencies))
+	}
+}
+
+func TestParseEditAcceptsParentWithoutDependencies(t *testing.T) {
+	command, err := Parse([]string{
+		"edit",
+		"./example-board",
+		"T-0003",
+		"--parent", "T-0001",
+	})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.TicketID != "T-0003" {
+		t.Fatalf("expected ticket id T-0003, got %q", command.TicketID)
+	}
+	if command.ParentTicketID != "T-0001" {
+		t.Fatalf("expected parent ticket id T-0001, got %q", command.ParentTicketID)
+	}
+	if len(command.Dependencies) != 0 {
+		t.Fatalf("expected no dependencies, got %#v", command.Dependencies)
+	}
+}
+
+func TestParseEditAcceptsClearParentWithoutDependencies(t *testing.T) {
+	command, err := Parse([]string{"edit", "T-0003", "--clear-parent"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.TicketID != "T-0003" {
+		t.Fatalf("expected ticket id T-0003, got %q", command.TicketID)
+	}
+	if !command.ClearParent {
+		t.Fatalf("expected clear parent flag to be set")
+	}
+	if command.ParentTicketID != "" {
+		t.Fatalf("expected empty parent ticket id when clearing, got %q", command.ParentTicketID)
+	}
+}
+
+func TestParseEditRejectsConflictingParentFlags(t *testing.T) {
+	_, err := Parse([]string{"edit", "T-0003", "--parent", "T-0001", "--clear-parent"})
+	if err == nil {
+		t.Fatalf("expected parse to fail when both parent flags are provided")
+	}
+
+	if !strings.Contains(err.Error(), "usage: workboard edit") {
+		t.Fatalf("expected edit usage error, got %q", err.Error())
 	}
 }
 

@@ -47,6 +47,8 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
 - In normal Codex use, leave `--actor` unset so `claim`, `event`, `renew`, and `release` keep using the default per-thread actor id. Only pass an explicit actor when you intentionally manage your own parallel-process naming scheme.
 - Track ticket dependencies in `ticket.md` frontmatter, not only in prose inside `spec.md` or `plan.md`.
 - Prefer `workboard new ... --depends-on ...` and `workboard edit ... --depends-on ...` for dependency updates when the CLI is available.
+- Track parent-child relationships in `ticket.md` frontmatter too: the child ticket's `parent` field is canonical, while the parent's `children` list is a synchronized mirror.
+- Prefer `workboard new ... --parent ...`, `workboard edit ... --parent ...`, and `workboard edit ... --clear-parent` for parent-child updates when the CLI is available.
 - Prefer new event files over repeated shared-file edits.
 - Never silently "fix" canonical data. Explain the issue and make the repair explicit.
 - Use UTC timestamps in machine-readable fields and filenames.
@@ -89,7 +91,7 @@ Expect:
 
 ### Create a ticket
 
-Run `workboard new [path] "<title>" [--priority <priority>] [--depends-on <ticket-id>]...`.
+Run `workboard new [path] "<title>" [--priority <priority>] [--parent <ticket-id>] [--depends-on <ticket-id>]...`.
 
 Expect:
 - the next `T-####` ticket directory
@@ -102,19 +104,27 @@ Current defaults:
 - status `backlog`
 - requester `human-requester`
 
+Parent rules:
+- `--parent` must reference an existing ticket
+- the new child's `parent` field becomes canonical for that relationship
+- the parent ticket's `children` list is updated as a synchronized mirror
+- parent cycles are rejected
+
 Dependency rules:
 - every `--depends-on` target must already exist
 - duplicate dependency IDs are normalized away and stored in lexical order
 - dependency cycles are rejected
 
-### Edit ticket dependencies
+### Edit ticket dependencies or parent relationships
 
-Run `workboard edit [path] <ticket-id> --depends-on <ticket-id>...`.
+Run `workboard edit [path] <ticket-id> [--depends-on <ticket-id>...] [--parent <ticket-id> | --clear-parent]`.
 
 Expect:
-- the ticket's `dependencies` list is replaced with the provided values
+- the ticket's `dependencies` list is replaced when `--depends-on` is provided
+- the ticket's canonical `parent` field is set with `--parent` or cleared with `--clear-parent`
+- the old and new parent tickets' `children` mirrors are synchronized when the relationship changes
 - `updated_at` is refreshed
-- the command fails if the target ticket is missing, any dependency ticket is missing, or the resulting dependency graph would contain a cycle
+- the command fails if the target ticket is missing, any referenced ticket is missing, both parent flags are provided, or the resulting dependency or parent graph would contain a cycle
 
 ### Claim a ticket
 
@@ -218,6 +228,7 @@ Run `workboard show [path] <ticket-id>`.
 Expect:
 - a compact summary for one ticket from canonical files
 - dependency status and derived readiness
+- parent and child relationships
 - active claim visibility, including winning and contested implementation claims
 - linked `ticket.md`, `spec.md`, `plan.md`, and `result.md` paths
 - recent events without requiring existing index files
@@ -245,15 +256,16 @@ Treat these as expected non-zero outcomes, not surprises:
 
 1. Read `ticket.md` first.
 2. Keep `dependencies` accurate in `ticket.md` frontmatter instead of tracking blockers only in narrative text.
-3. If you edit `dependencies` manually, keep them unique, lexically sorted, and limited to existing ticket IDs.
-4. Keep `spec`, `plan`, and `result` references relative to the ticket directory.
-5. Keep each linked markdown file's `ticket_id` aligned with the ticket.
-6. Update `updated_at` when you materially change ticket state or summary content.
-7. Prefer a new event file when you need an audit trail for shared activity.
+3. Treat the child ticket's `parent` field as canonical; if you edit parent-child relationships manually, keep the parent's `children` list synchronized as a sorted mirror.
+4. If you edit `dependencies` manually, keep them unique, lexically sorted, and limited to existing ticket IDs.
+5. Keep `spec`, `plan`, and `result` references relative to the ticket directory.
+6. Keep each linked markdown file's `ticket_id` aligned with the ticket.
+7. Update `updated_at` when you materially change ticket state or summary content.
+8. Prefer a new event file when you need an audit trail for shared activity.
 
 ### Validate before handoff
 
 Run `workboard validate [path]`.
 
 Treat validation failures as protocol issues that need explanation or repair, not as cosmetic lint.
-Expect validation to catch missing dependency tickets and dependency cycles in addition to markdown and YAML problems.
+Expect validation to catch missing dependency tickets, dependency cycles, missing parent tickets, parent cycles, and parent-child mirror drift in addition to markdown and YAML problems.
