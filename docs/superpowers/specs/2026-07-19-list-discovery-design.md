@@ -97,4 +97,3 @@ Required skill touchpoints are `skills/using-workboard/SKILL.md` and `skills/usi
 - Parser tests cover defaults, every flag, duplicate flags, missing values, invalid formats, and help text.
 - Application tests cover deterministic ordering, AND filtering, direct dependencies, transitive descendants, expired and non-implementation claims, `.workboard` redirects, all output formats, empty results, and invalid filter values.
 - Existing `go test ./...` remains the regression gate.
-
