@@ -25,6 +25,113 @@ func TestParseNewDefaultsPathToCurrentDirectory(t *testing.T) {
 	}
 }
 
+func TestParseListDefaultsPathAndFormat(t *testing.T) {
+	command, err := Parse([]string{"list"})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Name != CommandList {
+		t.Fatalf("expected command name %q, got %q", CommandList, command.Name)
+	}
+	if command.Path != "." {
+		t.Fatalf("expected default path '.', got %q", command.Path)
+	}
+	if command.ListFormat != "table" {
+		t.Fatalf("expected default table format, got %q", command.ListFormat)
+	}
+}
+
+func TestParseListAcceptsPathFiltersAndFormat(t *testing.T) {
+	command, err := Parse([]string{
+		"list",
+		"./example-board",
+		"--status", "ready",
+		"--priority", "P1",
+		"--unclaimed",
+		"--depends-on", "T-0002",
+		"--descendant-of", "T-0001",
+		"--format", "paths0",
+	})
+	if err != nil {
+		t.Fatalf("expected parse to succeed: %v", err)
+	}
+
+	if command.Path != "./example-board" {
+		t.Fatalf("expected provided path, got %q", command.Path)
+	}
+	if command.ListStatus != "ready" {
+		t.Fatalf("expected ready status, got %q", command.ListStatus)
+	}
+	if command.ListPriority != "P1" {
+		t.Fatalf("expected P1 priority, got %q", command.ListPriority)
+	}
+	if !command.ListUnclaimed {
+		t.Fatalf("expected unclaimed filter")
+	}
+	if command.ListDependsOn != "T-0002" {
+		t.Fatalf("expected dependency T-0002, got %q", command.ListDependsOn)
+	}
+	if command.ListDescendantOf != "T-0001" {
+		t.Fatalf("expected ancestor T-0001, got %q", command.ListDescendantOf)
+	}
+	if command.ListFormat != "paths0" {
+		t.Fatalf("expected paths0 format, got %q", command.ListFormat)
+	}
+}
+
+func TestParseListAcceptsEveryOutputFormat(t *testing.T) {
+	for _, format := range []string{"table", "json", "paths", "paths0"} {
+		t.Run(format, func(t *testing.T) {
+			command, err := Parse([]string{"list", "--format", format})
+			if err != nil {
+				t.Fatalf("expected %s to parse: %v", format, err)
+			}
+			if command.ListFormat != format {
+				t.Fatalf("expected format %q, got %q", format, command.ListFormat)
+			}
+		})
+	}
+}
+
+func TestParseListRejectsInvalidUsage(t *testing.T) {
+	cases := [][]string{
+		{"list", "one", "two"},
+		{"list", "--status"},
+		{"list", "--status", "ready", "--status", "done"},
+		{"list", "--priority"},
+		{"list", "--priority", "P1", "--priority", "P2"},
+		{"list", "--unclaimed", "--unclaimed"},
+		{"list", "--depends-on"},
+		{"list", "--depends-on", "T-0001", "--depends-on", "T-0002"},
+		{"list", "--descendant-of"},
+		{"list", "--descendant-of", "T-0001", "--descendant-of", "T-0002"},
+		{"list", "--format"},
+		{"list", "--format", "yaml"},
+		{"list", "--format", "json", "--format", "table"},
+		{"list", "--unknown"},
+	}
+
+	for _, args := range cases {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			_, err := Parse(args)
+			if err == nil {
+				t.Fatalf("expected parse to fail for %#v", args)
+			}
+			if !strings.Contains(err.Error(), "usage: workboard list") {
+				t.Fatalf("expected list usage error, got %q", err.Error())
+			}
+		})
+	}
+}
+
+func TestHelpTextListsListCommand(t *testing.T) {
+	help := HelpText()
+	if !strings.Contains(help, "  list      select tickets from canonical state") {
+		t.Fatalf("expected help to list list command, got %q", help)
+	}
+}
+
 func TestParseNewAcceptsPathAndPriorityFlag(t *testing.T) {
 	command, err := Parse([]string{"new", "./example-board", "Add passwordless email login", "--priority", "P1"})
 	if err != nil {
@@ -365,7 +472,7 @@ func TestParseVersionRejectsExtraArguments(t *testing.T) {
 
 func TestHelpTextListsEventCommand(t *testing.T) {
 	help := HelpText()
-	if !strings.Contains(help, "<claim|doctor|edit|event|help|index|init|new|reconcile|renew|release|show|skill|validate|version>") {
+	if !strings.Contains(help, "<claim|doctor|edit|event|help|index|init|list|new|reconcile|renew|release|show|skill|validate|version>") {
 		t.Fatalf("expected help usage to include version command, got %q", help)
 	}
 	if !strings.Contains(help, "  doctor    inspect board health without mutating files") {

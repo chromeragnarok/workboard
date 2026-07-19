@@ -15,6 +15,7 @@ const (
 	CommandHelp      = "help"
 	CommandIndex     = "index"
 	CommandNew       = "new"
+	CommandList      = "list"
 	CommandReconcile = "reconcile"
 	CommandRenew     = "renew"
 	CommandRelease   = "release"
@@ -25,21 +26,27 @@ const (
 )
 
 type Command struct {
-	Name           string
-	Path           string
-	Title          string
-	TicketID       string
-	Priority       string
-	Dependencies   []string
-	ParentTicketID string
-	ClearParent    bool
-	ActorID        string
-	ActorType      string
-	EventKind      string
-	Summary        string
-	PayloadEntries []string
-	TTLMinutes     int
-	Intents        []string
+	Name             string
+	Path             string
+	Title            string
+	TicketID         string
+	Priority         string
+	Dependencies     []string
+	ParentTicketID   string
+	ClearParent      bool
+	ActorID          string
+	ActorType        string
+	EventKind        string
+	Summary          string
+	PayloadEntries   []string
+	TTLMinutes       int
+	Intents          []string
+	ListStatus       string
+	ListPriority     string
+	ListUnclaimed    bool
+	ListDependsOn    string
+	ListDescendantOf string
+	ListFormat       string
 }
 
 func Parse(args []string) (Command, error) {
@@ -60,6 +67,8 @@ func Parse(args []string) (Command, error) {
 		return parseEditCommand(args)
 	case CommandHelp:
 		return parseHelpCommand(args)
+	case CommandList:
+		return parseListCommand(args)
 	case CommandNew:
 		return parseNewCommand(args)
 	case CommandReconcile:
@@ -76,6 +85,72 @@ func Parse(args []string) (Command, error) {
 		return parseVersionCommand(args)
 	default:
 		return Command{}, usageError()
+	}
+}
+
+func parseListCommand(args []string) (Command, error) {
+	command := Command{Name: CommandList, Path: ".", ListFormat: "table"}
+	positionals := make([]string, 0, 1)
+	seen := make(map[string]bool)
+
+	for idx := 1; idx < len(args); idx++ {
+		arg := args[idx]
+		switch arg {
+		case "--status", "--priority", "--depends-on", "--descendant-of", "--format":
+			if seen[arg] || idx+1 >= len(args) || strings.TrimSpace(args[idx+1]) == "" || strings.HasPrefix(args[idx+1], "--") {
+				return Command{}, listUsageError()
+			}
+			seen[arg] = true
+			value := args[idx+1]
+			idx++
+			switch arg {
+			case "--status":
+				command.ListStatus = value
+			case "--priority":
+				command.ListPriority = value
+			case "--depends-on":
+				command.ListDependsOn = value
+			case "--descendant-of":
+				command.ListDescendantOf = value
+			case "--format":
+				if !validListFormat(value) {
+					return Command{}, listUsageError()
+				}
+				command.ListFormat = value
+			}
+		case "--unclaimed":
+			if seen[arg] {
+				return Command{}, listUsageError()
+			}
+			seen[arg] = true
+			command.ListUnclaimed = true
+		default:
+			if strings.HasPrefix(arg, "--") {
+				return Command{}, listUsageError()
+			}
+			positionals = append(positionals, arg)
+		}
+	}
+
+	if len(positionals) > 1 {
+		return Command{}, listUsageError()
+	}
+	if len(positionals) == 1 {
+		if strings.TrimSpace(positionals[0]) == "" {
+			return Command{}, listUsageError()
+		}
+		command.Path = positionals[0]
+	}
+
+	return command, nil
+}
+
+func validListFormat(value string) bool {
+	switch value {
+	case "table", "json", "paths", "paths0":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -492,7 +567,7 @@ func parseVersionCommand(args []string) (Command, error) {
 
 func HelpText() string {
 	return strings.Join([]string{
-		"usage: workboard <claim|doctor|edit|event|help|index|init|new|reconcile|renew|release|show|skill|validate|version> ...",
+		"usage: workboard <claim|doctor|edit|event|help|index|init|list|new|reconcile|renew|release|show|skill|validate|version> ...",
 		"",
 		"available commands:",
 		"  claim     acquire a claim for a ticket",
@@ -502,6 +577,7 @@ func HelpText() string {
 		"  help      show available commands",
 		"  index     rebuild derived indexes and queues",
 		"  init      create a new workboard scaffold",
+		"  list      select tickets from canonical state",
 		"  new       create a new ticket",
 		"  reconcile normalize claim state and rebuild derived files",
 		"  renew     extend an active claim without resetting priority",
@@ -519,6 +595,10 @@ func usageError() error {
 
 func newUsageError() error {
 	return fmt.Errorf("usage: workboard new [path] <title> [--priority <priority>] [--parent <ticket-id>] [--depends-on <ticket-id>]")
+}
+
+func listUsageError() error {
+	return fmt.Errorf("usage: workboard list [path] [--status <status>] [--priority <priority>] [--unclaimed] [--depends-on <ticket-id>] [--descendant-of <ticket-id>] [--format <table|json|paths|paths0>]")
 }
 
 func editUsageError() error {
