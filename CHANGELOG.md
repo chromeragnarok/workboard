@@ -7,6 +7,14 @@ pre-1.0 expectations. Until `1.0.0`, minor releases may still include breaking
 changes when the file protocol or CLI contract needs to evolve, but those
 changes should be called out clearly.
 
+## [Unreleased]
+
+### Added
+
+- Protocol-aware `workboard list` discovery with canonical-state filters and
+  deterministic table, JSON, newline-path, and NUL-path output for composition
+  with standard text and Unix-style tooling
+
 ## [v0.2.0] - 2026-03-28
 
 ### Added

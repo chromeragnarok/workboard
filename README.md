@@ -14,7 +14,7 @@ The implementation is written in Go and targets macOS, Windows, and Linux with m
 
 ## Project status
 
-Workboard is early, but already usable. The current focus is protocol stability, validation and recovery, claim semantics, and deterministic indexing. The CLI works today for board creation, ticket creation, claims, events, validation, diagnosis, reconciliation, and agent skill installation, but the project should still be treated as evolving infrastructure rather than a locked v1 product.
+Workboard is early, but already usable. The current focus is protocol stability, validation and recovery, claim semantics, and deterministic discovery. The CLI works today for board creation, ticket creation, protocol-aware listing, claims, events, validation, diagnosis, reconciliation, and agent skill installation, but the project should still be treated as evolving infrastructure rather than a locked v1 product.
 
 ## AI usage disclosure
 
@@ -31,6 +31,7 @@ make build
 ./bin/workboard help
 ./bin/workboard init ./example-board
 ./bin/workboard new ./example-board "Add passwordless email login" --priority P1
+./bin/workboard list ./example-board --status backlog --unclaimed
 ./bin/workboard show ./example-board T-0001
 ./bin/workboard claim ./example-board T-0001 --actor demo-agent
 ./bin/workboard event ./example-board T-0001 --actor demo-agent --kind worklog --summary "Investigated callback mismatch" --payload outcome=partial
@@ -38,6 +39,27 @@ make build
 ```
 
 If you want the CLI on your `PATH`, see [Install](#install). If you want the bundled coding-agent guidance, see [Agent skill installation](#agent-skill-installation).
+
+## Compose discovery with standard tools
+
+Workboard owns protocol-aware selection: statuses and priorities configured by the project, current winning implementation claims, direct dependencies, transitive parentage, and derived readiness. Established tools such as `rg`, `ack`, `grep`, `jq`, and `fzf` already handle generic text matching and stream processing well, so Workboard emits paths and structured records instead of requiring or wrapping those executables.
+
+Search all canonical ticket content directly when no Workboard filter is needed:
+
+```bash
+rg -n -i "authentication" ./example-board/tickets/
+```
+
+Filter by Workboard semantics first, then search only the matching ticket directories:
+
+```bash
+workboard list ./example-board --status ready --unclaimed --format paths0 |
+  xargs -0 rg -n -i "authentication"
+```
+
+Use `--format paths` for newline-delimited absolute ticket directories, `--format paths0` for NUL-delimited paths, or `--format json` for structured consumers. `list` reads canonical state directly and does not require generated indexes.
+
+A future semantic or hybrid search feature should remain optional. Embeddings and vector indexes would be derived, disposable, non-canonical accelerators; the board must remain inspectable, recoverable, and searchable with plain files and ordinary tools without them.
 
 ## How Workboard works
 
@@ -159,6 +181,7 @@ Board and repo commands:
 - `workboard doctor [path]`
 - `workboard index [path]`
 - `workboard init [path]`
+- `workboard list [path] [--status ready] [--priority P1] [--unclaimed] [--depends-on T-0001] [--descendant-of T-0001] [--format table|json|paths|paths0]`
 - `workboard reconcile [path]`
 - `workboard validate [path]`
 
@@ -183,6 +206,7 @@ Agent integration:
 - `init` creates `project.yaml`, `agents/`, `tickets/`, `indexes/`, `queues/`, and `templates/` with default `ticket.md`, `spec.md`, `plan.md`, `result.md`, and `agent.yaml`.
 - `new` creates the next `T-####` ticket directory with `ticket.md`, `spec.md`, `plan.md`, `result.md`, and empty `claims/` and `events/` directories. It defaults to `status: backlog` and `priority: P2`, normalizes optional `--depends-on` entries, and can attach the new ticket to an existing parent with `--parent`.
 - `edit` replaces a ticket's dependency list from repeatable `--depends-on` flags, can set or clear the ticket's parent relationship with `--parent` or `--clear-parent`, refreshes `updated_at`, rejects missing referenced tickets, and rejects dependency or parent cycles.
+- `list` reads canonical state directly, combines status, priority, unclaimed, direct-dependency, and transitive-descendant filters with logical AND, sorts by configured priority then ticket ID, and emits a table, stable JSON, or absolute ticket-directory paths. It never invokes external search tools or writes canonical or derived files.
 - `show` renders a compact single-ticket summary from canonical files, including dependency state, parent and child relationships, readiness, linked documents, active claims, contested claim state, and recent events.
 - `claim` creates or replaces the caller's claim file, defaults `--type` to `agent`, defaults `--ttl-minutes` from `project.yaml`, defaults `--intent` to `implement`, appends a `claim-acquired` event, and returns non-zero when the actor cannot be resolved or when the claim loses to an existing active implementation claim.
 - `renew` extends an existing active claim without changing `claim_id`, `acquired_at`, `actor_type`, or `intent`, appends a `claim-renewed` event, and returns non-zero when the actor has no active claim, the claim is expired, or the implementation claim is no longer winning.
@@ -219,7 +243,7 @@ or:
 /absolute/path/to/shared/workboard
 ```
 
-When `.workboard` is present, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, and `validate` operate on the referenced board directory instead of the project root itself.
+When `.workboard` is present, `doctor`, `index`, `init`, `list`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, and `validate` operate on the referenced board directory instead of the project root itself.
 
 ### Derived discovery files
 

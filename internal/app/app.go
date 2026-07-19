@@ -89,6 +89,18 @@ func RunWithResolvedVersionAndIO(args []string, stdin io.Reader, stdout io.Write
 			return 1
 		}
 		return 0
+	case cli.CommandList:
+		if err := runList(command.Path, listFilter{
+			status:       command.ListStatus,
+			priority:     command.ListPriority,
+			unclaimed:    command.ListUnclaimed,
+			dependsOn:    command.ListDependsOn,
+			descendantOf: command.ListDescendantOf,
+		}, command.ListFormat, stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case cli.CommandNew:
 		if err := runNew(command.Path, command.Title, command.Priority, command.Dependencies, command.ParentTicketID, stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, err)

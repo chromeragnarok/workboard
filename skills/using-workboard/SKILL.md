@@ -24,17 +24,17 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
    - If no CLI is available, operate on canonical files directly and call that out to the user.
 
 3. Verify the command exists before promising it.
-   - The current CLI in this repository supports `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - The current CLI in this repository supports `help`, `version`, `doctor`, `index`, `init`, `list`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read [references/current-cli.md](references/current-cli.md) for exact usage, defaults, and `workboard skill` install behavior.
 
 4. Claim before ticket-scoped work.
-   - Broad board discovery can stay unclaimed while you scan queues, indexes, or candidate tickets.
+   - Broad board discovery can stay unclaimed while you use `workboard list`, scan queues or indexes, or compare candidate tickets.
    - Once you pick a specific ticket for non-trivial attention, claim it before running `workboard show` for that ticket, opening its files, or digging through its claims and events.
    - Do this even for investigation, root-cause analysis, planning, review, triage, or other read-only work on that ticket.
    - If the work is not implementation, pass explicit `--intent` values such as `investigate` or `review` instead of relying on the default.
 
 5. Choose the safest execution path.
-   - Use the CLI for `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+   - Use the CLI for `help`, `version`, `doctor`, `index`, `init`, `list`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
    - Read or edit canonical ticket files directly for ticket content, plans, specs, results, or workflows that are not yet covered by the CLI.
    - Read [references/file-protocol.md](references/file-protocol.md) before manual claim or event work or when repairing board state.
 
@@ -54,6 +54,10 @@ Use Workboard as a filesystem protocol first and a CLI second. Prefer the CLI fo
 - Use UTC timestamps in machine-readable fields and filenames.
 - Keep paths relative inside a ticket when pointing to `spec.md`, `plan.md`, and `result.md`.
 - Run `workboard validate [path]` after canonical edits when the CLI is available.
+- Use `workboard list` for protocol-aware selection by status, priority, claim state, dependency, or hierarchy.
+- Delegate generic text search to established tools such as `rg`, `ack`, or equivalent tools instead of expecting Workboard to duplicate them.
+- Compose tools through `list --format paths` or `list --format paths0`; prefer `paths0` when ticket paths may contain whitespace.
+- Treat any future semantic or vector-search index as optional, derived, disposable, and non-canonical. It must never become required to inspect or recover the board.
 
 ## Common Tasks
 
@@ -114,6 +118,37 @@ Dependency rules:
 - every `--depends-on` target must already exist
 - duplicate dependency IDs are normalized away and stored in lexical order
 - dependency cycles are rejected
+
+### List and filter tickets
+
+Run `workboard list [path] [--status <status>] [--priority <priority>] [--unclaimed] [--depends-on <ticket-id>] [--descendant-of <ticket-id>] [--format <table|json|paths|paths0>]`.
+
+Expect:
+- direct reads of canonical ticket, claim, and event files without requiring generated indexes
+- different filters to combine with logical AND
+- `--depends-on` to match direct dependencies only
+- `--descendant-of` to match transitive descendants without including the ancestor
+- `--unclaimed` to exclude active winning implementation claims while ignoring expired and non-implementation claims
+- priority-order sorting from `project.yaml`, followed by lexical ticket ID
+- `table` output by default, stable `json`, absolute newline-delimited ticket directories from `paths`, and absolute NUL-delimited ticket directories from `paths0`
+- no canonical or derived writes
+
+Use it for broad routing before choosing a ticket. Once one result becomes the focus, claim that ticket before deeper inspection.
+
+Use standard text tools for content matching across all tickets:
+
+```bash
+rg -n -i "authentication" tickets/
+```
+
+Compose protocol-aware selection with generic text search when the board path or filters matter:
+
+```bash
+workboard list . --status ready --unclaimed --format paths0 |
+  xargs -0 rg -n -i "authentication"
+```
+
+Workboard should only add a future `search` operation for capabilities beyond ordinary text matching, such as semantic or hybrid retrieval. Any embeddings or vector index must remain an opt-in derived accelerator rather than protocol state.
 
 ### Edit ticket dependencies or parent relationships
 
