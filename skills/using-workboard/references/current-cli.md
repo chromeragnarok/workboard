@@ -1,10 +1,21 @@
 # Current CLI
 
-This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `init`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `init`, `list`, `new`, `reconcile`, `edit`, `claim`, `event`, `renew`, `release`, `show`, `skill`, and `validate`.
+
+## Contents
+
+- [Claim-First Workflow](#claim-first-workflow)
+- [Commands](#commands)
+- [Dependency Tracking](#dependency-tracking)
+- [Parent-Child Tracking](#parent-child-tracking)
+- [Path Resolution](#path-resolution)
+- [Discovery Views](#discovery-views)
+- [Unix-style composition and search boundaries](#unix-style-composition-and-search-boundaries)
+- [Validation Coverage](#validation-coverage)
 
 ## Claim-First Workflow
 
-- Broad board discovery can stay unclaimed while you scan queues, indexes, or candidate tickets.
+- Broad board discovery can stay unclaimed while you use `workboard list`, scan queues or indexes, or compare candidate tickets.
 - Once you choose one ticket for non-trivial attention, claim it before deeper ticket reads, `workboard show`, document inspection, claim or event inspection, investigation, analysis, planning, or review.
 - When that claim is for read-only or non-implementation work, pass explicit `--intent` values such as `investigate` or `review`; omitting intent still records `implement`.
 - In normal Codex use, leave `--actor` unset so `claim`, `event`, `renew`, and `release` reuse the default per-thread actor id. Only pass an explicit actor when you intentionally maintain your own parallel-process naming scheme.
@@ -67,6 +78,20 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
   - Default path is `.`.
   - Creates the board scaffold at the board root or redirected board from `.workboard`.
   - Refuses to overwrite existing canonical files.
+- `workboard list [path] [--status <status>] [--priority <priority>] [--unclaimed] [--depends-on <ticket-id>] [--descendant-of <ticket-id>] [--format <table|json|paths|paths0>]`
+  - Defaults path to `.` and format to `table`.
+  - Reads canonical ticket, claim, and event files directly; it neither requires nor rewrites derived indexes.
+  - Combines different filters with logical AND.
+  - Validates status and priority values against `project.yaml`.
+  - `--depends-on` matches a direct dependency and fails when the referenced ticket is missing.
+  - `--descendant-of` matches transitive descendants, excludes the ancestor itself, and fails when the ancestor is missing.
+  - `--unclaimed` excludes tickets with an active, unexpired winning implementation claim. Expired and non-implementation claims do not exclude a ticket.
+  - Sorts by configured priority order and then lexical ticket ID.
+  - `table` prints `ID`, `STATUS`, `PRIORITY`, `READY`, `CLAIM`, and `TITLE`.
+  - `json` prints a stable `tickets` object without a generation timestamp.
+  - `paths` prints one absolute ticket-directory path per line.
+  - `paths0` prints absolute ticket-directory paths separated and terminated by NUL bytes.
+  - Returns success with format-specific empty output when no tickets match.
 - `workboard new [path] <title> [--priority <priority>] [--parent <ticket-id>] [--depends-on <ticket-id>]...`
   - Default path is `.`.
   - Default priority is `P2`.
@@ -167,16 +192,27 @@ This repository's current CLI surface is `help`, `version`, `doctor`, `index`, `
 - If `<path>/.workboard` exists, the file must contain exactly one non-empty path.
 - Absolute `.workboard` targets are used as-is.
 - Relative `.workboard` targets are resolved from the directory containing `.workboard`.
-- When working inside an application repository that points to a shared board, use the project root path and let the CLI resolve the redirect.
+- When working inside an application repository that points to a shared board, use the project root path and let the CLI resolve the redirect. `workboard list` follows the same redirect behavior.
 
 ## Discovery Views
 
+- `workboard list` is the canonical-state discovery interface for status, priority, active implementation-claim state, direct dependencies, and transitive parentage. It remains correct without any files under `indexes/` or `queues/`.
 - `tickets_by_status.json` groups projected tickets by authored status while retaining derived fields such as readiness, blocked reasons, active claims, winning claim, contested state, and last activity time.
 - `open_claims.json` includes only active, unexpired claims and marks the winning implementation claim plus contested tickets.
 - `agent_picklist.json` currently exposes `ready_unclaimed` and `blocked_needing_human` arrays for lightweight agent routing.
 - `ready.txt` contains one ready unclaimed ticket ID per line.
 - `blocked.txt` contains `T-####<tab><reason>` lines for actionable tickets blocked by dependencies or similar conditions.
 - `in_progress.txt` contains `T-####<tab><actor-id>` lines for tickets with an active winning implementation claim.
+
+## Unix-style composition and search boundaries
+
+- Use Workboard for protocol-aware selection and generic text tools such as `rg`, `ack`, or equivalents for content matching.
+- Search an entire board directly with `rg -n -i "authentication" tickets/` when no Workboard filter is needed.
+- Compose a filtered ticket set with `workboard list . --status ready --unclaimed --format paths0 | xargs -0 rg -n -i "authentication"`.
+- Prefer `paths0` over `paths` for machine composition when paths can contain whitespace.
+- Workboard must not require an external search executable; the CLI only emits paths or structured data for callers to compose.
+- A future semantic or hybrid `search` command is only justified for capabilities ordinary text tools do not provide.
+- Any future embeddings or vector index must remain optional, derived, disposable, and non-canonical, with lexical and protocol-aware discovery still usable without it.
 
 ## Validation Coverage
 

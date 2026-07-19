@@ -573,7 +573,7 @@ func TestHelpPrintsAvailableCommands(t *testing.T) {
 		t.Fatalf("expected help not to write stderr, got %q", stderr.String())
 	}
 
-	for _, command := range []string{"claim", "doctor", "edit", "event", "help", "index", "init", "new", "renew", "release", "show", "skill", "validate"} {
+	for _, command := range []string{"claim", "doctor", "edit", "event", "help", "index", "init", "list", "new", "renew", "release", "show", "skill", "validate"} {
 		if !strings.Contains(stdout.String(), command) {
 			t.Fatalf("expected help output to list %q, got %q", command, stdout.String())
 		}
@@ -1864,6 +1864,29 @@ func TestRunSkillInstallsUsingWorkboardIntoDetectedHomes(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(home, rel)); err != nil {
 			t.Fatalf("expected %s to exist: %v", rel, err)
 		}
+	}
+
+	installedSkill, err := os.ReadFile(filepath.Join(home, ".codex", "skills", "using-workboard", "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read installed SKILL.md: %v", err)
+	}
+	for _, expected := range []string{
+		"workboard list",
+		"--format paths0",
+		"generic text search",
+		"optional, derived, disposable, and non-canonical",
+	} {
+		if !strings.Contains(string(installedSkill), expected) {
+			t.Fatalf("expected installed skill to contain %q, got %q", expected, string(installedSkill))
+		}
+	}
+
+	installedReference, err := os.ReadFile(filepath.Join(home, ".claude", "skills", "using-workboard", "references", "current-cli.md"))
+	if err != nil {
+		t.Fatalf("read installed current-cli.md: %v", err)
+	}
+	if !strings.Contains(string(installedReference), "workboard list [path]") {
+		t.Fatalf("expected installed CLI reference to document list, got %q", string(installedReference))
 	}
 
 	if !strings.Contains(stdout.String(), "installed using-workboard") {
