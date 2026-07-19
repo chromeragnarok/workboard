@@ -1341,6 +1341,141 @@ func TestRunListRejectsUnknownConfiguredFiltersAndReferences(t *testing.T) {
 	}
 }
 
+func TestRunListRendersPriorityOrderedTableByDefault(t *testing.T) {
+	root := createListFixture(t)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if code := app.Run([]string{"list", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("expected list to succeed, got code %d stderr=%q", code, stderr.String())
+	}
+
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 7 {
+		t.Fatalf("expected header plus six rows, got %d lines: %q", len(lines), stdout.String())
+	}
+	if got, want := strings.Join(strings.Fields(lines[0]), ","), "ID,STATUS,PRIORITY,READY,CLAIM,TITLE"; got != want {
+		t.Fatalf("expected table header %q, got %q", want, got)
+	}
+	ids := make([]string, 0, 6)
+	for _, line := range lines[1:] {
+		ids = append(ids, strings.Fields(line)[0])
+	}
+	if got, want := strings.Join(ids, ","), "T-0003,T-0006,T-0002,T-0004,T-0001,T-0005"; got != want {
+		t.Fatalf("expected priority-ordered rows %q, got %q", want, got)
+	}
+	if !strings.Contains(lines[4], "implementer") || !strings.Contains(lines[4], "Actively claimed") {
+		t.Fatalf("expected claimed row to include actor and title, got %q", lines[4])
+	}
+}
+
+func TestRunListRendersStableJSON(t *testing.T) {
+	root := createListFixture(t)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if code := app.Run([]string{"list", root, "--status", "ready", "--priority", "P1", "--format", "json"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("expected list to succeed, got code %d stderr=%q", code, stderr.String())
+	}
+
+	type ticket struct {
+		ID                string   `json:"id"`
+		Title             string   `json:"title"`
+		Status            string   `json:"status"`
+		Priority          string   `json:"priority"`
+		Ready             bool     `json:"ready"`
+		BlockedReasons    []string `json:"blocked_reasons"`
+		Dependencies      []string `json:"dependencies"`
+		Parent            string   `json:"parent"`
+		Children          []string `json:"children"`
+		WinningClaimActor string   `json:"winning_claim_actor"`
+		Contested         bool     `json:"contested"`
+		Path              string   `json:"path"`
+	}
+	var payload struct {
+		Tickets []ticket `json:"tickets"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		t.Fatalf("expected valid JSON, got %v output=%q", err, stdout.String())
+	}
+	if len(payload.Tickets) != 2 {
+		t.Fatalf("expected two tickets, got %#v", payload.Tickets)
+	}
+	first := payload.Tickets[0]
+	if first.ID != "T-0002" || first.Title != "Direct child" || first.Status != "ready" || first.Priority != "P1" || !first.Ready {
+		t.Fatalf("unexpected first ticket: %#v", first)
+	}
+	if got, want := strings.Join(first.Dependencies, ","), "T-0001"; got != want {
+		t.Fatalf("expected dependencies %q, got %q", want, got)
+	}
+	if first.Parent != "T-0001" || first.WinningClaimActor != "" || first.Path != filepath.Join(root, "tickets", "T-0002") {
+		t.Fatalf("unexpected first ticket relationships or path: %#v", first)
+	}
+	second := payload.Tickets[1]
+	if second.ID != "T-0004" || second.WinningClaimActor != "implementer" || second.Ready {
+		t.Fatalf("unexpected claimed ticket: %#v", second)
+	}
+	if payload.Tickets == nil || first.BlockedReasons == nil || first.Children == nil {
+		t.Fatalf("expected JSON arrays to encode as [] rather than null: %#v", payload)
+	}
+	if !strings.HasSuffix(stdout.String(), "\n") || strings.Contains(stdout.String(), "generated_at") {
+		t.Fatalf("expected stable newline-terminated JSON without generated_at, got %q", stdout.String())
+	}
+}
+
+func TestRunListRendersNULTerminatedPaths(t *testing.T) {
+	root := createListFixture(t)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if code := app.Run([]string{"list", root, "--status", "ready", "--priority", "P1", "--format", "paths0"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("expected list to succeed, got code %d stderr=%q", code, stderr.String())
+	}
+
+	want := filepath.Join(root, "tickets", "T-0002") + "\x00" + filepath.Join(root, "tickets", "T-0004") + "\x00"
+	if stdout.String() != want {
+		t.Fatalf("expected exact NUL paths %q, got %q", want, stdout.String())
+	}
+}
+
+func TestRunListRendersFormatSpecificEmptyResults(t *testing.T) {
+	root := createListFixture(t)
+	cases := []struct {
+		format string
+		want   string
+	}{
+		{format: "table", want: "ID  STATUS  PRIORITY  READY  CLAIM  TITLE\n"},
+		{format: "json", want: "{\n  \"tickets\": []\n}\n"},
+		{format: "paths", want: ""},
+		{format: "paths0", want: ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.format, func(t *testing.T) {
+			var stdout bytes.Buffer
+			var stderr bytes.Buffer
+			if code := app.Run([]string{"list", root, "--status", "review", "--format", tc.format}, &stdout, &stderr); code != 0 {
+				t.Fatalf("expected list to succeed, got code %d stderr=%q", code, stderr.String())
+			}
+			if stdout.String() != tc.want {
+				t.Fatalf("expected %s empty output %q, got %q", tc.format, tc.want, stdout.String())
+			}
+		})
+	}
+}
+
+func TestRunListUsesRelativeWorkboardRedirectForPaths(t *testing.T) {
+	boardRoot := createListFixture(t)
+	projectRoot := t.TempDir()
+	relativeBoard, err := filepath.Rel(projectRoot, boardRoot)
+	if err != nil {
+		t.Fatalf("compute relative board path: %v", err)
+	}
+	writeFile(t, filepath.Join(projectRoot, ".workboard"), relativeBoard+"\n")
+
+	paths := runListPaths(t, projectRoot, "--status", "done")
+	if got, want := strings.Join(paths, ","), "T-0001"; got != want {
+		t.Fatalf("expected redirected list result %q, got %q", want, got)
+	}
+}
+
 func TestIndexWritesDerivedViews(t *testing.T) {
 	root := createDiscoveryFixture(t)
 
